@@ -187,7 +187,7 @@ const theirsIn=m=>{const l=entries().filter(e=>e.d.startsWith(m));return{i:sum(l
 const mine=()=>r2(total()-held()); // below zero: friends' money is being used
 /* A deposit: open = the balance when it was added or last corrected. Its moves are entries with dp = the deposit:
    depin (card or cash to deposit), depout (back), interest (w:'dep', it never touches the card). */
-const deps=()=>Object.entries(D.deps||{}).filter(([,d])=>d).map(([id,d])=>{const l=entries().filter(e=>e.dp===id);return{...d,id,l,got:r2((d.open||0)+sum(l,e=>e.c==='depout'?-e.a:e.a)),earned:sum(l.filter(e=>e.c==='interest'))}}).sort((a,b)=>a.ts-b.ts);
+const deps=()=>Object.entries(D.deps||{}).filter(([,d])=>d).map(([id,d])=>{const l=entries().filter(e=>e.dp===id);return{...d,id,l,got:r2((d.open||0)+sum(l,e=>e.c==='depout'?-e.a:e.a))}}).sort((a,b)=>a.ts-b.ts);
 const depOf=id=>deps().find(d=>d.id===id);
 const inDeps=()=>sum(deps(),d=>d.got);
 const depName=e=>D.deps?.[e.dp]?.name||'deposit';
@@ -341,7 +341,7 @@ home(){
   <div class="r" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px"><span><span class="dim s">Came in, ${MON[+m.slice(5)-1]}</span><br><b class="go">+${money(sum(inc))}</b></span><span style="text-align:right"><span class="dim s">Spent, ${MON[+m.slice(5)-1]}</span><br><b>${money(sum(out,cost))}</b></span></div>${fr.i||fr.e?`<button class="r dim s" data-a="tab" data-v="report" style="width:100%;margin-top:8px;text-align:left"><span>With friends<br>+${money(r2(sum(inc)+fr.i))}</span><span style="text-align:right">With friends<br>${money(r2(sum(out,cost)+fr.e))}</span></button>`:''}</section>
   ${quick.length?`<section class="card"><h2>Quick add</h2><div class="chips">${quick.map(e=>{const c=catOf(e.c);return `<button data-a="again" data-v="${esc(e.id)}" style="background:var(--key)">${esc(c.icon)}&nbsp; ${esc(e.n||e.s||c.name)} <b>${money(e.a)}</b></button>`}).join('')}</div></section>`:''}
   <section class="card"><div class="r"><h2>Coming up</h2>${soon.length?`<span class="dim s">30 days: ${money(sum(soon,p=>p.amount))}</span>`:''}</div>${soon.slice(0,4).map(payRow).join('')||'<p class="dim s" style="margin:4px 0">No payments in the next 30 days.</p>'}<button class="link" data-a="tab" data-v="debts">${soon.length>4?`See all ${soon.length}`:'+ Bills and debts'}</button></section>
-  <section class="card"><div class="r"><h2>Deposits</h2>${deps().length?`<b class="go">${money(inDeps())}</b>`:''}</div>${deps().map(d=>row('🏦',d.name,d.rate?`${typed(d.rate)}% a year`:'',`${money(d.got)} <span class="dim">›</span>`,'dep',d.id)).join('')||'<p class="dim s" style="margin:4px 0">Money you keep on a deposit. Put it in and take it out here.</p>'}${deps().length?`<div class="r dim s" style="margin-top:4px"><span>Card, cash and deposits</span><span>${money(r2(own+inDeps()))}</span></div>`:''}<button class="link" data-a="newdep">+ New deposit</button></section>
+  <section class="card"><div class="r"><h2>Deposits</h2>${deps().length?`<b class="go">${money(inDeps())}</b>`:''}</div>${deps().map(d=>row('🏦',d.name,'',`${money(d.got)} <span class="dim">›</span>`,'dep',d.id)).join('')||'<p class="dim s" style="margin:4px 0">Money you keep on a deposit. Put it in and take it out here.</p>'}${deps().length?`<div class="r dim s" style="margin-top:4px"><span>Card, cash and deposits</span><span>${money(r2(own+inDeps()))}</span></div>`:''}<button class="link" data-a="newdep">+ New deposit</button></section>
   <section class="card"><div class="r"><h2>Savings</h2>${kept?`<b class="go">${money(kept)}</b>`:''}</div>${goals().map(g=>`<button data-a="goal" data-v="${esc(g.id)}" style="display:block;width:100%;text-align:left;padding:8px 0 2px"><span class="r"><span>${esc(g.name)}</span><span class="amt">${money(g.got)} <span class="dim">›</span></span></span>${bar(g.got/g.target*100)}<span class="dim s">${pace(g)}</span></button>`).join('')||'<p class="dim s" style="margin:4px 0">Put money aside for something, like a trip or a laptop.</p>'}<button class="link" data-a="newgoal">+ New goal</button></section>
   ${debt?`<button class="card" data-a="tab" data-v="debts"><span class="r"><span><span class="dim s">Debt left</span><br><b>${money(debt)}</b></span><span style="text-align:right;flex:none"><span class="dim s">Debt-free in</span><br><b>${end}</b></span></span></button>`:''}
   ${owed?`<button class="card" data-a="tab" data-v="debts"><span class="r"><span class="dim s">People owe you</span><b class="go">${money(owed)}</b></span></button>`:''}
@@ -456,13 +456,13 @@ goal(f){
 dep(f){
   const d=depOf(f.id);if(!d)return `<div class="body">${head('Deposit','Close')}<p class="empty">This deposit was deleted.</p></div>`;
   const txt=money(d.got);
-  return `<div class="body">${head(d.name,'Close')}<section class="card"><span class="dim s">On the deposit</span><p class="big ${txt.length>11?'long':''} ${d.got<0?'bad':'go'}">${txt}</p><p class="dim s">${[d.earned?`Interest so far ${money(d.earned)}`:'',d.rate&&d.got>0?`about ${money(Math.round(d.got*d.rate/1200))} a month at ${typed(d.rate)}%`:''].filter(Boolean).join(' · ')}</p></section>
-  <section class="card">${cash('Amount, ₸','a',f.a)}<div style="background:var(--bg);border-radius:15px;margin-bottom:8px">${seg('w',[['card','Card'],['cash','Cash']],f.w)}</div><div style="display:flex;gap:8px"><button class="sub" data-a="depmove" data-v="depout" style="margin:0">Take out</button><button class="main" data-a="depmove" data-v="depin" style="min-height:48px;font-size:16px">Put in</button></div><button class="link" data-a="depmove" data-v="interest">+ The bank added interest</button><p class="dim s">On the card ${money(balance('card'))} · Cash ${money(balance('cash'))}. Qalta only keeps the record: move the real money in your bank app.</p></section>
+  return `<div class="body">${head(d.name,'Close')}<section class="card"><span class="dim s">On the deposit</span><p class="big ${txt.length>11?'long':''} ${d.got<0?'bad':'go'}">${txt}</p></section>
+  <section class="card">${cash('Amount, ₸','a',f.a)}<div style="background:var(--bg);border-radius:15px;margin-bottom:8px">${seg('w',[['card','Card'],['cash','Cash']],f.w)}</div><div style="display:flex;gap:8px"><button class="sub" data-a="depmove" data-v="depout" style="margin:0">Take out</button><button class="main" data-a="depmove" data-v="depin" style="min-height:48px;font-size:16px">Put in</button></div><p class="dim s" style="margin-top:8px">On the card ${money(balance('card'))} · Cash ${money(balance('cash'))}. Qalta only keeps the record: move the real money in your bank app.</p></section>
   ${d.l.length?`<section class="card"><h2>Every time</h2>${d.l.slice(0,f.all?9999:10).map(e=>row(e.c==='interest'?'📈':e.c==='depin'?'↘':'↗',e.c==='interest'?'Interest':e.c==='depin'?'Put in':'Took out',esc([dayName(e.d),e.h,e.n,e.w==='dep'?'':place(e)].filter(Boolean).join(' · ')),e.c==='depout'?money(-e.a):`<span class="go">+${money(e.a)}</span>`,'edit',e.id)).join('')}${d.l.length>10&&!f.all?`<button class="link" data-a="loanall">Show all ${d.l.length}</button>`:''}</section>`:''}
   <button class="sub" data-a="editdep" data-v="${esc(d.id)}">Edit or correct</button></div>`;
 },
 depedit(f){
-  return `<div class="body">${head(f.id?'Edit deposit':'New deposit')}${field('Name','name',f.name,'maxlength="40" placeholder="For example, Kaspi deposit"')}${cash('How much is on it now, ₸','got',f.got)}${cash('Interest, % a year (optional)','rate',f.rate)}${f.id?'':'<p class="note">This is money already on the deposit. Your card balance does not change.</p>'}<button class="main" data-a="save">Save</button>${f.id?'<button class="sub bad" data-a="deldep">Delete deposit</button>':''}</div>`;
+  return `<div class="body">${head(f.id?'Edit deposit':'New deposit')}${field('Name','name',f.name,'maxlength="40" placeholder="For example, Kaspi deposit"')}${cash('How much is on it now, ₸','got',f.got)}${f.id?'':'<p class="note">This is money already on the deposit. Your card balance does not change.</p>'}<button class="main" data-a="save">Save</button>${f.id?'<button class="sub bad" data-a="deldep">Delete deposit</button>':''}</div>`;
 },
 goaledit(f){
   return `<div class="body">${head(f.id?'Edit goal':'New goal')}${field('What for?','name',f.name,'maxlength="40" placeholder="For example, Laptop"')}${cash('How much do you need, ₸','target',f.target)}${field('By what date? (optional)','date',f.date,`type="date" min="${today()}"`)}<button class="main" data-a="save">Save</button>${f.id?'<button class="sub bad" data-a="delgoal">Delete goal</button>':''}</div>`;
@@ -548,8 +548,8 @@ allgot(){top().got=true;draw()},
 gotpart(v,k){const l=loanOf(v),p=mates(l).find(x=>x.name===k),a=p?.last?Math.min(p.last.a,p.left):0;push({k:'entry',t:'i',a:a?String(a):'',d:null,c:'held',s:k||'',w:wallet(),n:l.name,fl:v})},
 paytheirs(v){const l=loanOf(v),a=Math.min(potOf(v).hold,l.theirs);if(l.next&&a)openPay(l.next,a,a)},
 dep(v){push({k:'dep',id:v,a:'',w:wallet()})},
-newdep(){push({k:'depedit',name:'',got:'',rate:''})},
-editdep(v){const d=depOf(v);push({k:'depedit',id:v,name:d.name,got:Math.max(0,d.got),rate:d.rate||''})},
+newdep(){push({k:'depedit',name:'',got:''})},
+editdep(v){const d=depOf(v);push({k:'depedit',id:v,name:d.name,got:Math.max(0,d.got)})},
 deldep(){const f=top(),d=D.deps[f.id];close();save('app/deps',{list:{[f.id]:null}},'Deleted. Card and cash did not change',()=>save('app/deps',{list:{[f.id]:{...d}}},'Restored'))},
 depmove(c){
   const f=top(),d=depOf(f.id),a=+f.a,has=balance(f.w);if(!a)return toast('Type the amount');
@@ -627,8 +627,8 @@ function takeItem(f){
 }
 const S={
 depedit(f){
-  const name=f.name.trim(),got=+f.got||0,old=f.id&&depOf(f.id);if(!name)return toast('Add a name');if(+f.rate>100)return toast('Check the percent');
-  const id=f.id||'d'+rid(),d={name,rate:+f.rate||0,open:r2(old?(old.open||0)+(got===Math.max(0,old.got)?0:got-old.got):got),ts:old?.ts||Date.now()};
+  const name=f.name.trim(),got=+f.got||0,old=f.id&&depOf(f.id);if(!name)return toast('Add a name');
+  const id=f.id||'d'+rid(),d={name,open:r2(old?(old.open||0)+(got===Math.max(0,old.got)?0:got-old.got):got),ts:old?.ts||Date.now()};
   D.deps={...D.deps,[id]:d};stack.pop();if(!f.id)stack.push({k:'dep',id,a:'',w:wallet()});draw(false);save('app/deps',{list:{[id]:d}},'Saved');
 },
 goaledit(f){
@@ -747,7 +747,7 @@ function readCopy(raw){
     cats:map(o.cats,c=>({name:s(c.name,24),icon:s(c.icon,12),side:c.side==='i'?'i':'e',type:c.type==='monthly'?'monthly':'regular',hidden:!!c.hidden,items:map(c.items,i=>({name:s(i.name,40),amount:n(i.amount),day:Math.min(31,Math.max(1,n(i.day))),from:mon(i.from)}))})),
     payments:map(o.payments,p=>({name:s(p.name,40),amount:n(p.amount),date:date(p.date)})),
     loans:map(o.loans,l=>({name:s(l.name,40),kind:KIND[l.kind]?l.kind:'inst',total:n(l.total),monthly:Math.max(1,n(l.monthly)),first:date(l.first),day:Math.min(31,Math.max(1,n(l.day))),base:n(l.base||0),orig:n(l.orig||0),ppl:Math.min(5,Math.max(1,Math.round(n(l.ppl||1)))),fr:n(l.fr||0),fbase:n(l.fbase||0),who:s(l.who,120),...(typeof l.any==='boolean'?{any:l.any}:{})})),
-    deps:map(o.deps,d=>({name:s(d.name,40),rate:Math.min(100,Math.max(0,n(d.rate||0))),open:n(d.open||0),ts:n(d.ts||0)})),
+    deps:map(o.deps,d=>({name:s(d.name,40),open:n(d.open||0),ts:n(d.ts||0)})),
     goals:map(o.goals,g=>({name:s(g.name,40),target:Math.max(1,n(g.target)),date:g.date?date(g.date):'',ts:n(g.ts||0),m:map(g.m,x=>({a:n(x.a),d:date(x.d),h:/^\d\d:\d\d$/.test(x.h)?x.h:'',ts:n(x.ts||0)}))})),
     settings:{on:true,open:{card:n(st.open?.card||0),cash:n(st.open?.cash||0)},aside,order:(Array.isArray(st.order)?st.order:[]).filter(idOk)}}};
 }
