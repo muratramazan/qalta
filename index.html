@@ -50,7 +50,7 @@ h1{font-size:26px;line-height:1.15;margin:0}h2{font-size:17px;margin:0}p{margin:
 .head{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px;margin-bottom:8px}
 label.f{display:block;margin:0 0 14px;color:var(--dim);font-size:15px}
 .in{display:block;width:100%;height:50px;border:1px solid transparent;border-radius:14px;background:var(--card);padding:0 14px;font-size:17px;color:var(--ink);margin-top:6px;-webkit-appearance:none;appearance:none;text-align:left}
-.in::placeholder{color:#737783}.card .in{background:var(--key)}input::-webkit-date-and-time-value{text-align:left}
+.in::placeholder{color:#737783}.card .in{background:var(--key)}input::-webkit-date-and-time-value{text-align:left}.in[type=date]{display:flex;align-items:center;line-height:normal}
 .pick{position:relative;display:inline-flex;align-items:center;min-height:44px;color:var(--dim)}
 .pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px}.pick input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
 .pick:focus-within{outline:2px solid var(--go);border-radius:8px}
@@ -204,15 +204,18 @@ const plan=()=>Object.entries(D.payments||{}).filter(([,p])=>p).map(([id,p])=>({
 const occ=(c,id,it,m)=>({key:`${id}-${m}`,name:it.name,amount:it.amount,date:dateIn(m,it.day),cat:c.id,item:id});
 /* A loan: total = left to pay on the day it was entered or last corrected, base = what was already paid in the app by then.
    Everything else (left, next date, last date) is worked out from the payments, so partial, early and deleted payments stay right. */
+const anyDay=k=>k==='inst'||k==='red'; // these can be paid on any day of the month, so the last day is the deadline
+const flex=l=>l.any??anyDay(l.kind);
+const monthEnd=m=>dateIn(m,31);
 const loanOf=id=>{
   const l=D.loans?.[id];if(!l)return null;
-  const paid=sum(entries().filter(e=>e.ln===id)),since=r2(paid-(l.base||0)),left=Math.max(0,r2(l.total-since)),m=l.first.slice(0,7),list=[];
+  const any=flex(l),paid=sum(entries().filter(e=>e.ln===id)),since=r2(paid-(l.base||0)),left=Math.max(0,r2(l.total-since)),m=l.first.slice(0,7),list=[];
   for(let k=Math.max(0,Math.floor(since/l.monthly+1e-9)),rest=left,a=r2(l.monthly*(k+1)-since);rest>0&&list.length<600;k++,a=l.monthly){
     a=Math.min(rest,a);if(rest-a<1)a=rest;rest=r2(rest-a); // less than 1 ₸ left joins the last payment
-    list.push({key:`ln-${id}-${k}`,name:l.name,amount:a,date:dateIn(addMonth(m,k),l.day),cat:'payments',loan:id})}
+    list.push({key:`ln-${id}-${k}`,name:l.name,amount:a,date:dateIn(addMonth(m,k),any?31:l.day),cat:'payments',loan:id,any})}
   const orig=Math.max(l.orig||0,left);
   const ppl=l.ppl||1,used=sum(entries().filter(e=>e.ln===id),e=>e.f||0),theirs=ppl>1?Math.max(0,Math.min(left,r2((l.fr||0)-(used-(l.fbase||0))))):0; // theirs = the friends' share of what is left
-  return{...l,id,ppl,theirs,left,list,next:list[0],last:list.at(-1),orig,done:r2(orig-left),icon:(KIND[l.kind]||KIND.inst)[1],label:(KIND[l.kind]||KIND.inst)[0]};
+  return{...l,id,any,ppl,theirs,left,list,next:list[0],last:list.at(-1),orig,done:r2(orig-left),icon:(KIND[l.kind]||KIND.inst)[1],label:(KIND[l.kind]||KIND.inst)[0]};
 };
 const people=()=>{const g={};
   for(const e of entries())if(isLend(e)){const k=(e.s||'').toLowerCase(),p=g[k]=g[k]||{name:e.s||'Someone',owed:0,lent:0,l:[]};p.l.push(e);p.owed=r2(p.owed+(e.c==='lent'?e.a:-e.a));if(e.c==='lent')p.lent=r2(p.lent+e.a)}
@@ -223,8 +226,8 @@ const loans=()=>Object.keys(D.loans||{}).map(loanOf).filter(Boolean).sort((a,b)=
 const monthName=d=>MON[+d.slice(5,7)-1]+' '+d.slice(0,4);
 const times=n=>n+(n===1?' payment':' payments');
 const dueSoon=()=>{ // every unpaid payment up to 30 days from now, late ones too
-  const to=addDays(today(),30),paid=paidBy();
-  return[...loans().flatMap(l=>l.list),...plan().filter(p=>!paid[p.key]),...cats().filter(c=>c.type==='monthly'&&c.side==='e'&&!c.hidden).flatMap(c=>occurrences(c,true))].filter(p=>p.date<=to)};
+  const to=addDays(today(),30),far=addDays(today(),31),paid=paidBy();
+  return[...loans().flatMap(l=>l.list),...plan().filter(p=>!paid[p.key]),...cats().filter(c=>c.type==='monthly'&&c.side==='e'&&!c.hidden).flatMap(c=>occurrences(c,true))].filter(p=>p.date<=(p.any?far:to))};
 const occurrences=(c,all)=>{ // unpaid months of each item: last month, this month, and the next one once this one is done
   const paid=paidBy(),now=today().slice(0,7),out=[];
   for(const[id,it]of Object.entries(c.items)){if(!it)continue;
@@ -286,7 +289,8 @@ const row=(ic,t,small,right,act,arg='')=>{const tag=act?'button':'div';
   return `<${tag} class="row"${act?` data-a="${act}" data-v="${esc(arg)}"`:''}><span class="ic">${esc(ic)}</span><span class="t">${esc(t)}${small?`<small>${small}</small>`:''}</span><span class="amt">${right}</span></${tag}>`};
 const entryRow=e=>{const c=catOf(e.c),lend=!real(e);return row(c.icon,lend?(e.c==='lent'?'Lent to ':e.c==='back'?'Back from ':'From ')+e.s:c.name,esc([e.h,lend?'':e.s,e.n,e.f?`friends' part ${money(e.f)}`:'',e.w==='cash'?'Cash':'Card'].filter(Boolean).join(' · ')),e.t==='i'?`<span class="go">+${money(e.a)}</span>`:money(e.a),'edit',e.id)};
 const inDays=d=>{const n=Math.round((utc(d)-utc(today()))/864e5);return n===0?'today':n===1?'tomorrow':n>1?`in ${n} days`:n===-1?'1 day late':`${-n} days late`};
-const payRow=p=>{const late=p.date<today();return row(p.loan?loanOf(p.loan).icon:catOf(p.cat).icon,p.name,`<span class="${late?'bad':''}">${short(p.date)} · ${inDays(p.date)}</span>${aside(p.key)?` · ${money(aside(p.key))} set aside`:''}`,money(p.amount),'pay',p.key)};
+const whenIs=p=>!p.any?`${short(p.date)} · ${inDays(p.date)}`:p.date<today()?`${MON[+p.date.slice(5,7)-1]} · ${inDays(p.date)}`:p.date.slice(0,7)>today().slice(0,7)?`Any day in ${MON[+p.date.slice(5,7)-1]}`:p.date===today()?'Today is the last day':`Any day until ${short(p.date)}`;
+const payRow=p=>{const late=p.date<today();return row(p.loan?loanOf(p.loan).icon:catOf(p.cat).icon,p.name,`<span class="${late?'bad':''}">${whenIs(p)}</span>${aside(p.key)?` · ${money(aside(p.key))} set aside`:''}`,money(p.amount),'pay',p.key)};
 const monthly=()=>cats().filter(c=>c.type==='monthly'&&c.side==='e'&&!c.hidden);
 const PRE=[['Internet','bills'],['Utilities','bills'],['Phone plan','bills'],['Rent','bills'],['Subscription','subs']];
 const billCard=()=>{
@@ -345,7 +349,7 @@ debts(){
   ${billCard()}${oweCard()}
   <section class="card"><h2>Debts: left to pay</h2><p class="big ${txt.length>11?'long':''}" id="debt">${txt}</p><p class="dim s">${left?`Debt-free in ${monthName(ms.at(-1)+'-01')} · ${times(sum(on,l=>l.list.length))}`:'You are debt-free'}</p>${bar(orig?done/orig*100:0)}<div class="r dim s"><span>Paid ${money(done)}</span><span>Total ${money(orig)}</span></div></section>
   ${left?`<section class="card"><h2>Next 30 days</h2><button class="row" data-a="tab" data-v="more"><span class="t">You have now<small>${held()||saved()?`Without ${[held()?"friends' money":'',saved()?'savings':''].filter(Boolean).join(' and ')}`:'Card and cash · tap to correct'}</small></span><span class="amt">${money(have)}</span></button><div class="row"><span class="t">Payments to make<small>${cover?`Your part. Friends' money covers ${money(cover)}`:'Debts and monthly items'}</small></span><span class="amt">${money(-due)}</span></div><div class="row"><b class="t">${after<0?'You are short by':'Left after payments'}</b><b class="amt ${after<0?'bad':'go'}" id="after">${money(Math.abs(after))}</b></div></section>`:''}
-  ${on.map(l=>{const late=l.next.date<today();return `<button class="card" data-a="loan" data-v="${esc(l.id)}"><span class="r"><span><b>${esc(l.icon)} ${esc(l.name)}</b><br><span class="dim s">${l.label}${l.ppl>1?` · for ${l.ppl}`:''} · ${times(l.list.length)} left</span></span><span style="text-align:right;flex:none"><b>${money(l.left)}</b><br><span class="dim s">${l.ppl>1?`yours ${money(r2(l.left-l.theirs))}`:'left'}</span></span></span>${bar(l.done/l.orig*100)}<span class="s ${late?'bad':'dim'}">${late?'Was due':'Next'} ${short(l.next.date)} · ${money(l.next.amount)}</span></button>`}).join('')}
+  ${on.map(l=>{const late=l.next.date<today();return `<button class="card" data-a="loan" data-v="${esc(l.id)}"><span class="r"><span><b>${esc(l.icon)} ${esc(l.name)}</b><br><span class="dim s">${l.label}${l.ppl>1?` · for ${l.ppl}`:''} · ${times(l.list.length)} left</span></span><span style="text-align:right;flex:none"><b>${money(l.left)}</b><br><span class="dim s">${l.ppl>1?`yours ${money(r2(l.left-l.theirs))}`:'left'}</span></span></span>${bar(l.done/l.orig*100)}<span class="s ${late?'bad':'dim'}">${l.any?whenIs(l.next):`${late?'Was due':'Next'} ${short(l.next.date)}`} · ${money(l.next.amount)}</span></button>`}).join('')}
   ${ms.length>1?`<section class="card"><h2 style="margin-bottom:6px">To pay each month</h2>${seen.map(m=>`<div class="mb"><span class="dim">${MON[+m.slice(5)-1].slice(0,3)}${m.slice(0,4)!==today().slice(0,4)?' '+m.slice(2,4):''}</span>${bar(by[m]/max*100)}<span class="amt">${money(by[m])}</span></div>`).join('')}${ms.length>seen.length?`<button class="link" data-a="allmonths">Show all ${ms.length} months</button>`:''}</section>`:''}
   ${off.length?`<section class="card"><h2>Paid off</h2>${off.map(l=>row('✓',l.name,l.label,money(l.orig),'loan',l.id)).join('')}</section>`:''}`;
 },
@@ -398,7 +402,7 @@ cat(f){
 },
 pay(f){
   const p=f.p;
-  return `<div class="body">${head(p.name,'Close')}<section class="card"><span class="${p.date<today()?'bad':'dim'} s">${p.date<today()?'Was due':'Due'} ${short(p.date)}</span><p class="big ${money(p.amount).length>11?'long':''}">${money(p.amount)}</p></section>
+  return `<div class="body">${head(p.name,'Close')}<section class="card"><span class="${p.date<today()?'bad':'dim'} s">${p.any?whenIs(p):`${p.date<today()?'Was due':'Due'} ${short(p.date)}`}</span><p class="big ${money(p.amount).length>11?'long':''}">${money(p.amount)}</p></section>
   <section class="card">${cash('Set aside for this, ₸','aside',f.aside)}<button class="sub" data-a="aside" style="margin:0">Save set aside</button><p class="dim s" style="margin-top:8px">This is not an expense until you mark it as paid.</p></section>
   <section class="card"><h2>Paid it?</h2>${p.loan||p.item?`<div style="margin-top:10px">${cash('How much did you pay, ₸','amount',f.amount)}${p.loan&&(loanOf(p.loan)?.ppl||1)>1?`${cash("Friends' part of it, ₸",'part',f.part)}<p class="dim s" style="margin:-6px 0 6px">Only the rest counts as your spending. You hold ${money(potOf(p.loan).hold)} of their money.</p>`:''}</div>`:''}<label class="pick"><span>${f.d&&f.d!==today()?esc(dayName(f.d)):'Today'}</span>&nbsp;· change date<input type="date" id="f-d" data-k="d" data-re value="${f.d||today()}" min="2020-01-01" max="${today()}" aria-label="Date paid"></label><div style="background:var(--bg);border-radius:15px">${seg('w',[['card','Card'],['cash','Cash']],f.w)}</div></section>
   ${p.loan?'':p.item?`<button class="sub" data-a="editbill" data-v="${esc(p.item)}">Edit name, amount or day</button>`:`<button class="sub" data-a="editpay" data-v="${esc(p.key)}">Edit payment</button>`}</div><div class="foot"><button class="main" data-a="save">Mark as paid</button></div>`;
@@ -412,10 +416,10 @@ inside(f){
 loan(f){
   const l=loanOf(f.id);if(!l)return `<div class="body">${head('Debt','Close')}<p class="empty">This debt was deleted.</p></div>`;
   const ps=entries().filter(e=>e.ln===l.id),txt=money(l.left),pot=potOf(l.id),need=r2((l.fbase||0)+(l.fr||0));
-  return `<div class="body">${head(l.name,'Close')}<section class="card"><span class="dim s">${l.label} · left to pay</span><p class="big ${txt.length>11?'long':''}">${txt}</p><p class="dim s">${l.left?`${times(l.list.length)} left · last one ${short(l.last.date)}`:'Paid off'}</p>${bar(l.done/(l.orig||1)*100)}<div class="r dim s"><span>Paid ${money(l.done)}</span><span>Total ${money(l.orig)}</span></div></section>
+  return `<div class="body">${head(l.name,'Close')}<section class="card"><span class="dim s">${l.label} · left to pay</span><p class="big ${txt.length>11?'long':''}">${txt}</p><p class="dim s">${l.left?`${times(l.list.length)} left · last one ${l.any?monthName(l.last.date):short(l.last.date)}`:'Paid off'}</p>${bar(l.done/(l.orig||1)*100)}<div class="r dim s"><span>Paid ${money(l.done)}</span><span>Total ${money(l.orig)}</span></div></section>
   ${l.ppl>1||pot.got?`<section class="card"><h2>Shared by ${l.ppl}</h2><div class="row"><span class="t">Your part left</span><b class="amt">${money(r2(l.left-l.theirs))}</b></div><div class="row"><span class="t">Friends' part left</span><span class="amt">${money(l.theirs)}</span></div>${mates(l).map(p=>`<button class="row" data-a="gotpart" data-v="${esc(l.id)}" data-k="${esc(p.name)}"><span class="ic">👤</span><span class="t">${esc(p.name)}<small>${p.left?p.week?`<span class="go">✓ This week ${money(p.week)}</span>`:'Nothing this week':'<span class="go">✓ Sent everything</span>'}</small></span><span style="text-align:right;flex:none"><span class="amt">${money(p.left)}</span><br><span class="dim s">left of ${money(r2(p.left+p.sent))}</span></span></button>`).join('')}<div class="row"><span class="t">Friends sent<small>${need>pot.got?`${money(r2(need-pot.got))} still to come`:'Everyone sent their part'}</small></span><span class="amt">${money(pot.got)}</span></div>${pot.owe?`<p class="s bad">You paid ${money(pot.owe)} for friends. They still owe it to you.</p>`:pot.hold?`<p class="s go">You hold ${money(pot.hold)} of friends' money for this debt.</p>`:''}
   ${pot.l.slice(0,f.got?999:3).map(e=>row('👥',e.s,esc([dayName(e.d),e.h,e.w==='cash'?'Cash':'Card'].filter(Boolean).join(' · ')),`<span class="go">+${money(e.a)}</span>`,'edit',e.id)).join('')}${pot.l.length>3&&!f.got?`<button class="link" data-a="allgot" style="display:block">Show all ${pot.l.length}</button>`:''}<div style="display:flex;flex-wrap:wrap;justify-content:space-between"><button class="link" data-a="gotpart" data-v="${esc(l.id)}">+ A friend sent money</button>${pot.hold&&l.theirs?`<button class="link" data-a="paytheirs" data-v="${esc(l.id)}">Pay their part</button>`:''}</div></section>`:''}
-  ${l.left?`<section class="card"><h2>Coming up</h2>${l.list.slice(0,f.all?600:4).map(p=>`<div class="row"><span class="t ${p.date<today()?'bad':''}">${p.date<today()?'Was due ':''}${short(p.date)}</span><span class="amt">${money(p.amount)}</span></div>`).join('')}${l.list.length>4&&!f.all?`<button class="link" data-a="loanall">Show all ${l.list.length}</button>`:''}</section>`:''}
+  ${l.left?`<section class="card"><h2>Coming up</h2>${l.list.slice(0,f.all?600:4).map(p=>`<div class="row"><span class="t ${p.date<today()?'bad':''}">${p.date<today()?'Was due ':''}${p.any?monthName(p.date):short(p.date)}</span><span class="amt">${money(p.amount)}</span></div>`).join('')}${l.list.length>4&&!f.all?`<button class="link" data-a="loanall">Show all ${l.list.length}</button>`:''}</section>`:''}
   ${ps.length?`<section class="card"><h2>Paid</h2>${ps.map(e=>row('✓',dayName(e.d),[e.h,e.f?`friends' part ${money(e.f)}`:'',e.w==='cash'?'Cash':'Card'].filter(Boolean).join(' · '),money(e.a),'edit',e.id)).join('')}</section>`:''}
   ${l.left&&l.list.length>1?`<button class="sub" data-a="payloan" data-v="all">Pay it all off</button>`:''}<button class="sub" data-a="editloan" data-v="${esc(l.id)}">Edit or correct</button></div>${l.left?`<div class="foot"><button class="main" data-a="payloan" data-v="next">Pay ${money(l.next.amount)}</button></div>`:''}`;
 },
@@ -445,14 +449,14 @@ goaledit(f){
 friends(){
   const l=pots().filter(p=>p.hold||p.owe),h=held(),m=mine();
   return `<div class="body">${head("Friends' money",'Close')}<section class="card"><span class="dim s">To keep for them</span><p class="big ${money(h).length>11?'long':''}">${money(h)}</p>${m<0&&h?`<p class="bad s">You used ${money(Math.min(h,-m))} of it. Put it back before the payment.</p>`:'<p class="dim s">All of it is still there.</p>'}</section>
-  <section class="card">${l.map(p=>{const n=D.loans?.[p.id]&&loanOf(p.id).next;return row('👥',p.name,p.owe?`Friends owe you ${money(p.owe)}`:n?`Payment ${short(n.date)} · ${inDays(n.date)}`:'',money(p.hold),D.loans?.[p.id]?'loan':p.l[0]?'edit':'',D.loans?.[p.id]?p.id:p.l[0]?.id)}).join('')||'<p class="empty">Nothing here.</p>'}</section></div>`;
+  <section class="card">${l.map(p=>{const n=D.loans?.[p.id]&&loanOf(p.id).next;return row('👥',p.name,p.owe?`Friends owe you ${money(p.owe)}`:n?`Payment: ${whenIs(n)}`:'',money(p.hold),D.loans?.[p.id]?'loan':p.l[0]?'edit':'',D.loans?.[p.id]?p.id:p.l[0]?.id)}).join('')||'<p class="empty">Nothing here.</p>'}</section></div>`;
 },
 settled(){
   return `<div class="body">${head('Paid back','Close')}<section class="card">${people().filter(p=>p.owed<=0).map(p=>row('✓',p.name,esc('Last: '+[dayName(p.l[0].d),p.l[0].h].filter(Boolean).join(', ')),money(p.lent),'person',p.name)).join('')||'<p class="empty">Nobody yet.</p>'}</section></div>`;
 },
 loanedit(f){
   return `<div class="body">${head(f.id?'Edit debt':'New debt')}<div class="grid four" style="margin-bottom:14px">${Object.entries(KIND).map(([k,[n,i]])=>`<button data-a="kind" data-v="${k}" aria-pressed="${k===f.kind}"><span>${i}</span>${n}</button>`).join('')}</div>
-  ${field('Name','name',f.name,'maxlength="40" placeholder="For example, Phone"')}${cash('Left to pay now, ₸','left',f.left)}${cash('One monthly payment, ₸','monthly',f.monthly)}${field('Next payment date','date',f.date,'type="date"')}${cash('Full amount at the start, ₸ (optional)','orig',f.orig)}<p class="dim" style="font-size:15px;margin-bottom:6px">Who pays it?</p>${seg('ppl',[['1','Only me'],['2','2 of us'],['3','3'],['4','4'],['5','5']],f.ppl)}<div style="height:14px"></div>${+f.ppl>1?field("Friends' names, with commas (optional)",'who',f.who,'maxlength="120" placeholder="For example, Dana, Aibek"'):''}
+  ${field('Name','name',f.name,'maxlength="40" placeholder="For example, Phone"')}${cash('Left to pay now, ₸','left',f.left)}${cash('One monthly payment, ₸','monthly',f.monthly)}<p class="dim" style="font-size:15px;margin-bottom:6px">When do you pay?</p>${seg('any',[['1','Any day of the month'],['0','On a set date']],f.any)}<div style="height:14px"></div>${f.any==='1'?`<p class="dim" style="font-size:15px;margin-bottom:6px">Next month to pay</p>${seg('date',[...new Set([0,1,2].map(i=>monthEnd(addMonth(today().slice(0,7),i))).concat(f.date||[]))].sort().slice(0,4).map(d=>[d,MON[+d.slice(5,7)-1]]),f.date)}<div style="height:14px"></div>`:field('Next payment date','date',f.date,'type="date"')}${cash('Full amount at the start, ₸ (optional)','orig',f.orig)}<p class="dim" style="font-size:15px;margin-bottom:6px">Who pays it?</p>${seg('ppl',[['1','Only me'],['2','2 of us'],['3','3'],['4','4'],['5','5']],f.ppl)}<div style="height:14px"></div>${+f.ppl>1?field("Friends' names, with commas (optional)",'who',f.who,'maxlength="120" placeholder="For example, Dana, Aibek"'):''}
   <p class="note" id="calc">${esc(calc(f))}</p><button class="main" data-a="save">Save</button>${f.id?'<button class="sub bad" data-a="delloan">Delete debt</button>':''}</div>`;
 },
 payedit(f){
@@ -489,9 +493,9 @@ const calc=f=>{
   const l=+f.left,m=Math.min(+f.monthly||l,l),n=Math.max(1,Math.ceil((l-.995)/m));
   if(!l)return 'Take "left to pay" from your bank app, with interest and fees included.';
   if(!/^\d{4}-\d\d-\d\d$/.test(f.date))return 'Pick the next payment date.';
-  const end=dateIn(addMonth(f.date.slice(0,7),n-1),+f.date.slice(8)),z=r2(l-m*(n-1));
+  const end=dateIn(addMonth(f.date.slice(0,7),n-1),+f.date.slice(8)),z=r2(l-m*(n-1)),at=f.any==='1'?monthName(end):short(end);
   const own=+f.ppl>1?` Your part: ${money(r2(l/+f.ppl))}.`:'';
-  return (n===1?`One payment of ${money(l)}, ${short(end)}.`:`${times(n)}, last one ${short(end)}${z!==m?` (${money(z)})`:''}.`)+own;
+  return (n===1?`One payment of ${money(l)}, ${at}.`:`${times(n)}, last one ${at}${z!==m?` (${money(z)})`:''}.`)+own;
 };
 
 /* ---------- drawing ---------- */
@@ -505,6 +509,7 @@ function draw(keepScroll=true){
 const refresh=()=>{const t=top();if(!t||['catlist','paylist','monthly','loan','inside','person','settled','friends'].includes(t.k)||(t.k==='goal'&&document.activeElement?.id!=='f-a')){if(!t&&tab==='history'&&document.activeElement?.id==='f-q')$('#hist').innerHTML=histList();else draw()}};
 const push=f=>{stack.push(f);toastEl.className='up';if(!toastF)toastEl.hidden=true;draw(false)},pop=()=>{stack.pop();draw(false)},close=()=>{stack=[];draw(false)};
 const wallet=()=>keep.get('money-wallet')==='cash'?'cash':'card';
+const setAny=(f,v)=>{if(f.any===v)return;f.any=v;f.date=v==='1'?monthEnd((/^\d{4}-\d\d/.test(f.date)?f.date:today()).slice(0,7)):f.id&&f.was.any==='0'?f.was.date:''};
 const formCat=c=>({k:'cat',id:c.id,name:c.name,icon:c.icon,side:c.side,type:c.type,hidden:c.hidden,items:structuredClone(c.items),ed:null});
 
 /* ---------- actions ---------- */
@@ -539,9 +544,9 @@ tab(v){tab=v;month=null;shown=40;query='';allPays=allMonths=false;draw(false)},
 allmonths(){allMonths=true;draw()},
 loan(v){push({k:'loan',id:v})},
 loanall(){top().all=true;draw()},
-newloan(){push({k:'loanedit',kind:'inst',name:'',left:'',monthly:'',date:'',orig:'',ppl:'1',who:''})},
-editloan(v){const l=loanOf(v),date=l.next?.date||l.first;push({k:'loanedit',id:v,kind:l.kind,name:l.name,left:l.left,monthly:l.monthly,date,orig:l.orig,ppl:String(l.ppl),who:l.who||'',was:{left:l.left,monthly:l.monthly,date,ppl:String(l.ppl)}})},
-kind(v){top().kind=v;draw()},
+newloan(){push({k:'loanedit',kind:'inst',name:'',left:'',monthly:'',date:monthEnd(today().slice(0,7)),any:'1',orig:'',ppl:'1',who:''})},
+editloan(v){const l=loanOf(v),date=l.next?.date||(l.any?monthEnd(l.first.slice(0,7)):l.first);push({k:'loanedit',id:v,kind:l.kind,name:l.name,left:l.left,monthly:l.monthly,date,orig:l.orig,ppl:String(l.ppl),who:l.who||'',any:l.any?'1':'0',was:{left:l.left,monthly:l.monthly,date,any:l.any?'1':'0',ppl:String(l.ppl)}})},
+kind(v){const f=top();f.kind=v;if(!f.id)setAny(f,anyDay(v)?'1':'0');draw()},
 delloan(){const f=top(),l=D.loans[f.id];close();save('app/loans',{list:{[f.id]:null}},'Deleted. Past payments stay',()=>save('app/loans',{list:{[f.id]:{...l}}},'Restored'))},
 payloan(v){const l=loanOf(top().id);if(l?.next)openPay(l.next,v==='all'?l.left:l.next.amount)},
 add(){push({k:'entry',t:'e',a:'',d:null,c:null,s:'',w:wallet(),n:''})},
@@ -552,7 +557,7 @@ month(v){month=addMonth(month||today().slice(0,7),+v);draw(false)},
 allpays(){allPays=true;draw()},
 open(v){push({k:v})},
 num(v){if(!isLive())return toast('Wait for the connection first');push({k:'num',kind:v,v:Math.max(0,balance(v))})},
-seg(v,k){const f=top();if(k==='t'&&v==='l'){Object.assign(f,{t:'e',c:'lent',s:'',ns:false});return draw()}if(f[k]===v&&!(k==='t'&&f.c==='lent'))return;f[k]=v;if(k==='t')Object.assign(f,{c:null,s:'',ns:false});draw()},
+seg(v,k){const f=top();if(k==='any'){setAny(f,v);return draw()}if(k==='t'&&v==='l'){Object.assign(f,{t:'e',c:'lent',s:'',ns:false});return draw()}if(f[k]===v&&!(k==='t'&&f.c==='lent'))return;f[k]=v;if(k==='t')Object.assign(f,{c:null,s:'',ns:false});draw()},
 key(v){const f=top();f.a=v==='⌫'?f.a.slice(0,-1):amt(f.a+v);const el=$('#amount');el.textContent=typed(f.a||'0')+NB+'₸';el.classList.toggle('long',f.a.length>7)},
 pick(v){const c=catOf(v),f=top();if(c.type==='monthly'&&f.orig?.c!==v)return push({k:'monthly',c:v});f.c=v;f.s='';f.ns=false;draw(false)},
 newcat(v){push({k:'cat',name:'',icon:'⭐',side:v,type:'regular',hidden:false,items:{},ed:null})},
@@ -647,9 +652,9 @@ loanedit(f){
   if(!left&&!(old&&!f.was.left))return toast('Type how much is left');
   if(!/^\d{4}-\d\d-\d\d$/.test(f.date))return toast('Pick the next payment date');
   if(left/monthly>120)return toast('That is over 120 payments. Check the amounts',null,4000);
-  const id=f.id||'l'+rid(),kept=old&&left===f.was.left&&+f.monthly===f.was.monthly&&f.date===f.was.date;
-  const l={...old,name,kind:f.kind,orig:Math.max(+f.orig||0,left),who:+f.ppl>1?f.who.trim():''};
-  if(!kept)Object.assign(l,{total:left,monthly:monthly||1,first:f.date,day:old&&f.date===f.was.date?old.day:+f.date.slice(8),base:sum(entries().filter(e=>e.ln===id))});
+  const id=f.id||'l'+rid(),kept=old&&left===f.was.left&&+f.monthly===f.was.monthly&&f.date===f.was.date&&f.any===f.was.any;
+  const l={...old,name,kind:f.kind,orig:Math.max(+f.orig||0,left),who:+f.ppl>1?f.who.trim():'',any:f.any==='1'};
+  if(!kept)Object.assign(l,{total:left,monthly:monthly||1,first:f.date,day:f.any==='1'?31:old&&f.date===f.was.date&&f.was.any==='0'?old.day:+f.date.slice(8),base:sum(entries().filter(e=>e.ln===id))});
   const ppl=+f.ppl||1;if(!kept||!old||f.ppl!==f.was.ppl)Object.assign(l,{ppl,fr:ppl>1?r2(left*(ppl-1)/ppl):0,fbase:sum(entries().filter(e=>e.ln===id),e=>e.f||0)});
   D.loans={...D.loans,[id]:l};stack.pop();if(!f.id)tab='debts';draw(false);save('app/loans',{list:{[id]:l}},'Saved');
 },
@@ -702,7 +707,7 @@ function readCopy(raw){
   return{count,at:/^\d{4}-\d\d-\d\d$/.test(o.at)?o.at:'',data:{months,
     cats:map(o.cats,c=>({name:s(c.name,24),icon:s(c.icon,12),side:c.side==='i'?'i':'e',type:c.type==='monthly'?'monthly':'regular',hidden:!!c.hidden,items:map(c.items,i=>({name:s(i.name,40),amount:n(i.amount),day:Math.min(31,Math.max(1,n(i.day))),from:mon(i.from)}))})),
     payments:map(o.payments,p=>({name:s(p.name,40),amount:n(p.amount),date:date(p.date)})),
-    loans:map(o.loans,l=>({name:s(l.name,40),kind:KIND[l.kind]?l.kind:'inst',total:n(l.total),monthly:Math.max(1,n(l.monthly)),first:date(l.first),day:Math.min(31,Math.max(1,n(l.day))),base:n(l.base||0),orig:n(l.orig||0),ppl:Math.min(5,Math.max(1,Math.round(n(l.ppl||1)))),fr:n(l.fr||0),fbase:n(l.fbase||0),who:s(l.who,120)})),
+    loans:map(o.loans,l=>({name:s(l.name,40),kind:KIND[l.kind]?l.kind:'inst',total:n(l.total),monthly:Math.max(1,n(l.monthly)),first:date(l.first),day:Math.min(31,Math.max(1,n(l.day))),base:n(l.base||0),orig:n(l.orig||0),ppl:Math.min(5,Math.max(1,Math.round(n(l.ppl||1)))),fr:n(l.fr||0),fbase:n(l.fbase||0),who:s(l.who,120),...(typeof l.any==='boolean'?{any:l.any}:{})})),
     goals:map(o.goals,g=>({name:s(g.name,40),target:Math.max(1,n(g.target)),date:g.date?date(g.date):'',ts:n(g.ts||0),m:map(g.m,x=>({a:n(x.a),d:date(x.d),h:/^\d\d:\d\d$/.test(x.h)?x.h:'',ts:n(x.ts||0)}))})),
     settings:{on:true,open:{card:n(st.open?.card||0),cash:n(st.open?.cash||0)},aside,order:(Array.isArray(st.order)?st.order:[]).filter(idOk)}}};
 }
