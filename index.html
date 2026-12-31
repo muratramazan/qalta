@@ -462,7 +462,7 @@ dep(f){
   <button class="sub" data-a="editdep" data-v="${esc(d.id)}">Edit or correct</button></div>`;
 },
 depedit(f){
-  return `<div class="body">${head(f.id?'Edit deposit':'New deposit')}${field('Name','name',f.name,'maxlength="40" placeholder="For example, Kaspi deposit"')}${cash('How much is on it now, ₸','got',f.got)}${f.id?'':'<p class="note">This is money already on the deposit. Your card balance does not change.</p>'}<button class="main" data-a="save">Save</button>${f.id?'<button class="sub bad" data-a="deldep">Delete deposit</button>':''}</div>`;
+  return `<div class="body">${head(f.id?'Edit deposit':'New deposit')}${field('Name','name',f.name,'maxlength="40" placeholder="For example, Kaspi deposit"')}${cash(f.id?'How much is on it now, ₸':'How much, ₸','got',f.got)}${f.id?'':`<p class="dim" style="font-size:15px;margin-bottom:6px">Where is this money from?</p>${seg('from',[['card','Card'],['cash','Cash'],['had','Already there']],f.from)}<p class="note" style="margin-top:14px">${f.from==='had'?'It was on the deposit before. Card and cash do not change.':`It will be taken ${f.from==='cash'?'from your cash':'from your card'}: ${money(balance(f.from))} there now.`}</p>`}<button class="main" data-a="save">Save</button>${f.id?'<button class="sub bad" data-a="deldep">Delete deposit</button>':''}</div>`;
 },
 goaledit(f){
   return `<div class="body">${head(f.id?'Edit goal':'New goal')}${field('What for?','name',f.name,'maxlength="40" placeholder="For example, Laptop"')}${cash('How much do you need, ₸','target',f.target)}${field('By what date? (optional)','date',f.date,`type="date" min="${today()}"`)}<button class="main" data-a="save">Save</button>${f.id?'<button class="sub bad" data-a="delgoal">Delete goal</button>':''}</div>`;
@@ -548,7 +548,7 @@ allgot(){top().got=true;draw()},
 gotpart(v,k){const l=loanOf(v),p=mates(l).find(x=>x.name===k),a=p?.last?Math.min(p.last.a,p.left):0;push({k:'entry',t:'i',a:a?String(a):'',d:null,c:'held',s:k||'',w:wallet(),n:l.name,fl:v})},
 paytheirs(v){const l=loanOf(v),a=Math.min(potOf(v).hold,l.theirs);if(l.next&&a)openPay(l.next,a,a)},
 dep(v){push({k:'dep',id:v,a:'',w:wallet()})},
-newdep(){push({k:'depedit',name:'',got:''})},
+newdep(){push({k:'depedit',name:'',got:'',from:wallet()})},
 editdep(v){const d=depOf(v);push({k:'depedit',id:v,name:d.name,got:Math.max(0,d.got)})},
 deldep(){const f=top(),d=D.deps[f.id];close();save('app/deps',{list:{[f.id]:null}},'Deleted. Card and cash did not change',()=>save('app/deps',{list:{[f.id]:{...d}}},'Restored'))},
 depmove(c){
@@ -628,8 +628,10 @@ function takeItem(f){
 const S={
 depedit(f){
   const name=f.name.trim(),got=+f.got||0,old=f.id&&depOf(f.id);if(!name)return toast('Add a name');
-  const id=f.id||'d'+rid(),d={name,open:r2(old?(old.open||0)+(got===Math.max(0,old.got)?0:got-old.got):got),ts:old?.ts||Date.now()};
+  const move=!f.id&&f.from!=='had'&&got;if(move&&got>balance(f.from))return toast(`Only ${money(balance(f.from))} ${f.from==='cash'?'in cash':'on the card'}`,null,4000);
+  const id=f.id||'d'+rid(),d={name,open:move?0:r2(old?(old.open||0)+(got===Math.max(0,old.got)?0:got-old.got):got),ts:old?.ts||Date.now()};
   D.deps={...D.deps,[id]:d};stack.pop();if(!f.id)stack.push({k:'dep',id,a:'',w:wallet()});draw(false);save('app/deps',{list:{[id]:d}},'Saved');
+  if(move)saveEntry(today().slice(0,7)+'_'+rid(),{t:'e',a:got,d:today(),h:stamp().h,c:'depin',w:f.from,n:'',ts:Date.now(),dp:id},()=>`Saved · ${money(balance(f.from))} left ${f.from==='cash'?'in cash':'on the card'}`);
 },
 goaledit(f){
   const name=f.name.trim(),target=+f.target,old=f.id&&D.goals[f.id];if(!name)return toast('Write what it is for');if(!target)return toast('Type how much you need');if(f.date&&!/^\d{4}-\d\d-\d\d$/.test(f.date))return toast('Check the date');
