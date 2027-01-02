@@ -140,7 +140,7 @@ const keep={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,
 const BASE={
  groceries:['Groceries','🛒'],eating:['Eating out','🍔'],transport:['Transport','🚌'],phone:['Phone','📱'],parts:['Parts','🔧'],
  home:['Home','🏠'],health:['Health','💊'],clothes:['Clothes','👕'],care:['Self-care','💇'],fun:['Fun','🎮'],study:['Study','📚'],sport:['Sport','🏋️'],gifts:['Gifts','🎁'],other:['Other','📦'],
- bills:['Bills','🧾','e','monthly'],subs:['Subscriptions','🔁','e','monthly'],payments:['Payments','📅'],lent:['Lent','🤝','e','lend'],back:['Paid back','🤝','i','lend'],held:["Friends' money",'👥','i','lend'],depin:['To deposit','🏦','e','dep'],depout:['From deposit','🏦','i','dep'],interest:['Interest','📈','i','dep'],
+ bills:['Bills','🧾','e','monthly'],subs:['Subscriptions','🔁','e','monthly'],payments:['Payments','📅'],lent:['Lent','🤝','e','lend'],back:['Paid back','🤝','i','lend'],held:["Friends' money",'👥','i','lend'],depin:['To deposit','🏦','e','dep'],depout:['From deposit','🏦','i','dep'],interest:['Interest','📈','i','dep'],move:['Between my cards','⇄','e','dep'],fees:['Bank fees','💸','e'],
  scholarship:['Scholarship','🎓','i'],tutoring:['Tutoring','📚','i'],parents:['Parents','🏠','i'],job:['Job','💼','i'],sales:['Sales','🛍️','i'],gift:['Gift','🎁','i'],refund:['Refund','↩️','i'],iother:['Other','💰','i']};
 // What exactly was bought. The person's own ones come from the entries they saved.
 const SUBS={groceries:['Snacks & sweets','Drinks','Bread','Milk & eggs','Meat & fish','Fruit & veg','Ready food','Household'],eating:['Canteen','Fast food','Cafe','Coffee','Delivery'],
@@ -151,7 +151,7 @@ const subsOf=(id,now)=>{const n={};for(const e of entries())if(e.c===id&&e.s)n[e
   return[...new Set([...Object.keys(n).sort((a,b)=>n[b]-n[a]),...(SUBS[id]||[]),...(now?[now]:[])])]};
 const detail=e=>e.s||((e.pay||e.ln)&&e.n)||'';
 const ICONS=['🔁','🎁','💼','🛍️','💊','👕','🎮','📚','✈️','🏠','💇','🐱','☕','⭐','🛒','🍔','🚌','📱','🔧','📦','🎓','💰','🎬','🏋️','🚕','💻'];
-const SYS={payments:1,lent:1,back:1,held:1,depin:1,depout:1,interest:1},isLend=e=>e.c==='lent'||e.c==='back',isMove=e=>e.c==='depin'||e.c==='depout',real=e=>!isLend(e)&&!isMove(e)&&e.c!=='held',cost=e=>r2(e.a-(e.f||0)); // real = truly spent or earned
+const SYS={payments:1,lent:1,back:1,held:1,depin:1,depout:1,interest:1,move:1},isLend=e=>e.c==='lent'||e.c==='back',isMove=e=>e.c==='depin'||e.c==='depout'||e.c==='move',real=e=>!isLend(e)&&!isMove(e)&&e.c!=='held',cost=e=>r2(e.a-(e.f||0)); // real = truly spent or earned
 const D={settings:null,cats:{},payments:{},loans:{},goals:{},deps:{},months:{}};
 const KIND={inst:['Installment','🛍️'],red:['Kaspi Red','🔴'],bank:['Bank loan','🏦'],person:['Person','🤝']};
 let db=null, downloads=null, live={app:false,months:false}, slow=false, dead=false;
@@ -171,7 +171,14 @@ const catOf=id=>cats().find(c=>c.id===id)||{id,name:'Category',icon:'⭐',side:'
 const entries=()=>{const out=[];for(const m in D.months)for(const id in D.months[m]){const e=D.months[m][id];if(e)out.push({...e,id,h:timeOf(e)})}
   return out.sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:a.h!==b.h?(a.h<b.h?1:-1):(b.ts||0)-(a.ts||0))};
 const sum=(l,f=e=>e.a)=>r2(l.reduce((s,e)=>s+f(e),0));
-const moved=w=>sum(entries().filter(e=>e.w===w),e=>e.t==='i'?e.a:-e.a);
+/* Where the money is: cards (settings.cards = {id: name}; 'card' is the first one) and cash.
+   A move between them is one entry, c:'move', from w to `to`. Its bank fee is a usual expense with the id of the move + '-fee'. */
+const cards=()=>Object.entries({card:'Kaspi',halyk:'Halyk',...D.settings?.cards}).filter(([,n])=>n).map(([id,name])=>({id,name}));
+const wayName=w=>w==='cash'?'Cash':cards().find(c=>c.id===w)?.name||'Card';
+const ways=()=>[...cards().map(c=>[c.id,esc(c.name)]),['cash','Cash']];
+const inWay=w=>w==='cash'?'in cash':'on '+wayName(w);
+const where=()=>ways().map(([w,n])=>`<span style="white-space:nowrap">${n} ${money(balance(w))}</span>`).join(' · ');
+const moved=w=>sum(entries().filter(e=>e.w===w||e.to===w),e=>e.to===w||e.t==='i'?e.a:-e.a);
 const balance=w=>r2((D.settings?.open?.[w]||0)+moved(w));
 const pots=()=>{const g={};for(const e of entries()){const k=e.fl||(e.f?e.ln:'');if(k){const p=g[k]=g[k]||{id:k,got:0,used:0,l:[]};if(e.fl){p.got=r2(p.got+e.a);p.l.push(e)}else p.used=r2(p.used+e.f)}}
   return Object.values(g).map(p=>({...p,hold:Math.max(0,r2(p.got-p.used)),owe:Math.max(0,r2(p.used-p.got)),name:D.loans?.[p.id]?.name||p.l[0]?.n||'Deleted debt'}))};
@@ -191,13 +198,13 @@ const deps=()=>Object.entries(D.deps||{}).filter(([,d])=>d).map(([id,d])=>{const
 const depOf=id=>deps().find(d=>d.id===id);
 const inDeps=()=>sum(deps(),d=>d.got);
 const depName=e=>D.deps?.[e.dp]?.name||'deposit';
-const place=e=>e.w==='cash'?'Cash':e.w==='dep'?depName(e):'Card';
+const place=e=>e.w==='dep'?depName(e):wayName(e.w);
 const goals=()=>Object.entries(D.goals||{}).filter(([,g])=>g).map(([id,g])=>{const l=Object.entries(g.m||{}).filter(([,x])=>x).map(([i,x])=>({...x,i})).sort((a,b)=>b.ts-a.ts),got=sum(l);return{...g,id,l,got,left:Math.max(0,r2(g.target-got))}}).sort((a,b)=>a.ts-b.ts);
 const goalOf=id=>goals().find(g=>g.id===id);
 const saved=()=>sum(goals(),g=>g.got);
 const free=()=>r2(mine()-saved()); // below zero: savings are being used
 const pace=g=>{if(!g.left)return'You did it';if(!g.date)return`${money(g.left)} to go`;const n=Math.round((utc(g.date)-utc(today()))/864e5);return n>0?`${money(Math.ceil(g.left/Math.max(1,Math.ceil(n/7))))} a week until ${short(g.date)}`:`${money(g.left)} to go · date passed`};
-const total=()=>r2(balance('card')+balance('cash'));
+const total=()=>sum(ways(),([w])=>balance(w));
 const isSet=()=>!!(D.settings&&(D.settings.on||D.settings.limit)); // set up already, also by the older version
 const group=list=>{const g={};for(const e of list)g[e.c]=r2((g[e.c]||0)+cost(e));return Object.entries(g).filter(([,a])=>a).map(([id,a])=>({c:catOf(id),a})).sort((a,b)=>b.a-a.a)};
 const byDetail=l=>{const g={};for(const e of l){const k=detail(e);g[k]=r2((g[k]||0)+cost(e))}return Object.entries(g).filter(([,a])=>a).sort((a,b)=>b[1]-a[1])};
@@ -295,7 +302,7 @@ function removeEntry(e){saveEntry(e.id,null,'Deleted',()=>saveEntry(e.id,bare(e)
 /* ---------- pieces ---------- */
 const row=(ic,t,small,right,act,arg='')=>{const tag=act?'button':'div';
   return `<${tag} class="row"${act?` data-a="${act}" data-v="${esc(arg)}"`:''}><span class="ic">${esc(ic)}</span><span class="t">${esc(t)}${small?`<small>${small}</small>`:''}</span><span class="amt">${right}</span></${tag}>`};
-const entryRow=e=>{const c=catOf(e.c),lend=!real(e);if(isMove(e))return row(c.icon,(e.c==='depin'?'To ':'From ')+depName(e),esc([e.h,e.n,(e.c==='depin'?'from ':'to ')+place(e).toLowerCase()].filter(Boolean).join(' · ')),e.c==='depin'?money(e.a):`<span class="go">+${money(e.a)}</span>`,'edit',e.id);return row(c.icon,lend?(e.c==='lent'?'Lent to ':e.c==='back'?'Back from ':'From ')+e.s:c.name,esc([e.h,lend?'':e.s,e.n,e.f?`friends' part ${money(e.f)}`:'',place(e)].filter(Boolean).join(' · ')),e.t==='i'?`<span class="go">+${money(e.a)}</span>`:money(e.a),'edit',e.id)};
+const entryRow=e=>{const c=catOf(e.c),lend=!real(e);if(e.c==='move')return row(c.icon,`${wayName(e.w)} → ${wayName(e.to)}`,esc([e.h,e.n,'between your cards'].filter(Boolean).join(' · ')),money(e.a),'edit',e.id);if(isMove(e))return row(c.icon,(e.c==='depin'?'To ':'From ')+depName(e),esc([e.h,e.n,(e.c==='depin'?'from ':'to ')+(e.w==='cash'?'cash':place(e))].filter(Boolean).join(' · ')),e.c==='depin'?money(e.a):`<span class="go">+${money(e.a)}</span>`,'edit',e.id);return row(c.icon,lend?(e.c==='lent'?'Lent to ':e.c==='back'?'Back from ':'From ')+e.s:c.name,esc([e.h,lend?'':e.s,e.n,e.f?`friends' part ${money(e.f)}`:'',place(e)].filter(Boolean).join(' · ')),e.t==='i'?`<span class="go">+${money(e.a)}</span>`:money(e.a),'edit',e.id)};
 const inDays=d=>{const n=Math.round((utc(d)-utc(today()))/864e5);return n===0?'today':n===1?'tomorrow':n>1?`in ${n} days`:n===-1?'1 day late':`${-n} days late`};
 const whenIs=p=>!p.any?`${short(p.date)} · ${inDays(p.date)}`:p.date<today()?`${MON[+p.date.slice(5,7)-1]} · ${inDays(p.date)}`:p.date.slice(0,7)>today().slice(0,7)?`Any day in ${MON[+p.date.slice(5,7)-1]}`:p.date===today()?'Today is the last day':`Any day until ${short(p.date)}`;
 const payRow=p=>{const late=p.date<today();return row(p.loan?loanOf(p.loan).icon:catOf(p.cat).icon,p.name,`<span class="${late?'bad':''}">${whenIs(p)}</span>${p.got?` · ${money(p.got)} already paid`:''}${aside(p.key)?` · ${money(aside(p.key))} set aside`:''}`,money(p.amount),'pay',p.key)};
@@ -315,7 +322,7 @@ const cash=(label,k,v)=>field(label,k,v===''?'':num(v),'inputmode="decimal" data
 const bar=(p,over)=>`<div class="bar${over?' over':''}"><i style="width:${Math.max(0,Math.min(100,p))}%"></i></div>`;
 
 const histList=()=>{
-  const words=query.toLowerCase().split(/\s+/).filter(Boolean),all=entries(),hit=words.length?all.filter(e=>{const t=[catOf(e.c).name,e.dp?depName(e):'',e.s,e.n,String(e.a),e.w==='cash'?'cash':'card'].join(' ').toLowerCase();return words.every(w=>t.includes(w.replace(',','.')))}):all,l=hit.slice(0,shown),days=[],out=sum(hit.filter(e=>e.t==='e'&&!isMove(e)),e=>real(e)?cost(e):e.a),inn=sum(hit.filter(e=>e.t==='i'&&!isMove(e)));
+  const words=query.toLowerCase().split(/\s+/).filter(Boolean),all=entries(),hit=words.length?all.filter(e=>{const t=[catOf(e.c).name,e.dp?depName(e):'',e.s,e.n,String(e.a),place(e),e.to?wayName(e.to):''].join(' ').toLowerCase();return words.every(w=>t.includes(w.replace(',','.')))}):all,l=hit.slice(0,shown),days=[],out=sum(hit.filter(e=>e.t==='e'&&!isMove(e)),e=>real(e)?cost(e):e.a),inn=sum(hit.filter(e=>e.t==='i'&&!isMove(e)));
   for(const e of l){if(days.at(-1)?.d!==e.d)days.push({d:e.d,l:[]});days.at(-1).l.push(e)}
   return `${words.length&&hit.length?`<section class="card"><p class="dim s">${hit.length} ${hit.length===1?'entry':'entries'} found</p>${out?`<div class="r"><span>Went out</span><b>${money(out)}</b></div>`:''}${inn?`<div class="r"><span>Came in</span><b class="go">+${money(inn)}</b></div>`:''}</section>`:''}${days.map(g=>`<section class="card"><div class="r"><h2>${dayName(g.d)}</h2><span class="dim s">${money(sum(hit.filter(e=>e.d===g.d&&e.t==='e'&&real(e)),cost))}</span></div>${g.l.map(entryRow).join('')}</section>`).join('')||`<p class="empty">${words.length?'Nothing found.':'No entries yet. Tap + to add one.'}</p>`}
   ${hit.length>shown?'<button class="sub" data-a="more">Show older</button>':''}`;
@@ -338,11 +345,11 @@ home(){
   const list=(l,none)=>group(l).map(g=>row(g.c.icon,g.c.name,esc(tops(l,g.c.id)),l===inc?`<span class="go">+${money(g.a)}</span>`:money(g.a),'inmonth',g.c.id)).join('')||`<p class="empty">${none}</p>`;
   const ls=loans().filter(l=>l.left),debt=sum(ls,l=>l.left),end=debt?monthName(ls.map(l=>l.last.date).sort().at(-1)):'';
   const spentToday=sum(now.filter(e=>e.t==='e'&&real(e)),cost);
-  return `<section class="card"><h2>${kept?'Free to spend':hold?'Your own money':'You have now'}</h2><p class="big ${txt.length>11?'long':''} ${have<0?'bad':'go'}" id="have">${txt}</p><p class="dim s">Card ${money(balance('card'))} · Cash ${money(balance('cash'))}</p>${hold?`<button class="row" data-a="open" data-v="friends" style="margin-top:6px"><span class="ic">👥</span><span class="t">Friends' money<small>To keep for them, not yours</small></span><span class="amt">${money(hold)}</span></button>`:''}${have<0&&own>=0&&kept?`<p class="bad s" style="margin-top:4px">You used ${money(-have)} of your savings.</p>`:''}${own<0&&hold?`<p class="bad s" id="used" style="margin-top:4px">${inDeps()>=-own?`${money(Math.min(hold,-own))} of friends' money is not on your card or in cash`:`You used ${money(Math.min(hold,-own))} of friends' money`}. Put it back${firstDue?` before ${short(firstDue.date)}`:''}.</p>`:''}
+  return `<section class="card"><h2>${kept?'Free to spend':hold?'Your own money':'You have now'}</h2><p class="big ${txt.length>11?'long':''} ${have<0?'bad':'go'}" id="have">${txt}</p><p class="dim s">${where()}</p><button class="link" data-a="transfer" style="padding-left:0">⇄ Move between cards</button>${hold?`<button class="row" data-a="open" data-v="friends" style="margin-top:6px"><span class="ic">👥</span><span class="t">Friends' money<small>To keep for them, not yours</small></span><span class="amt">${money(hold)}</span></button>`:''}${have<0&&own>=0&&kept?`<p class="bad s" style="margin-top:4px">You used ${money(-have)} of your savings.</p>`:''}${own<0&&hold?`<p class="bad s" id="used" style="margin-top:4px">${inDeps()>=-own?`${money(Math.min(hold,-own))} of friends' money is not on your cards or in cash`:`You used ${money(Math.min(hold,-own))} of friends' money`}. Put it back${firstDue?` before ${short(firstDue.date)}`:''}.</p>`:''}
   <div class="r" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px"><span><span class="dim s">Came in, ${MON[+m.slice(5)-1]}</span><br><b class="go">+${money(sum(inc))}</b></span><span style="text-align:right"><span class="dim s">Spent, ${MON[+m.slice(5)-1]}</span><br><b>${money(sum(out,cost))}</b></span></div>${fr.i||fr.e?`<button class="r dim s" data-a="tab" data-v="report" style="width:100%;margin-top:8px;text-align:left"><span>With friends<br>+${money(r2(sum(inc)+fr.i))}</span><span style="text-align:right">With friends<br>${money(r2(sum(out,cost)+fr.e))}</span></button>`:''}</section>
   ${quick.length?`<section class="card"><h2>Quick add</h2><div class="chips">${quick.map(e=>{const c=catOf(e.c);return `<button data-a="again" data-v="${esc(e.id)}" style="background:var(--key)">${esc(c.icon)}&nbsp; ${esc(e.n||e.s||c.name)} <b>${money(e.a)}</b></button>`}).join('')}</div></section>`:''}
   <section class="card"><div class="r"><h2>Coming up</h2>${soon.length?`<span class="dim s">30 days: ${money(sum(soon,p=>p.amount))}</span>`:''}</div>${soon.slice(0,4).map(payRow).join('')||'<p class="dim s" style="margin:4px 0">No payments in the next 30 days.</p>'}<button class="link" data-a="tab" data-v="debts">${soon.length>4?`See all ${soon.length}`:'+ Bills and debts'}</button></section>
-  <section class="card"><div class="r"><h2>Deposits</h2>${deps().length?`<b class="go">${money(inDeps())}</b>`:''}</div>${deps().map(d=>row('🏦',d.name,'',`${money(d.got)} <span class="dim">›</span>`,'dep',d.id)).join('')||'<p class="dim s" style="margin:4px 0">Money you keep on a deposit. Put it in and take it out here.</p>'}${deps().length?`<div class="r dim s" style="margin-top:4px"><span>Card, cash and deposits</span><span>${money(r2(own+inDeps()))}</span></div>`:''}<button class="link" data-a="newdep">+ New deposit</button></section>
+  <section class="card"><div class="r"><h2>Deposits</h2>${deps().length?`<b class="go">${money(inDeps())}</b>`:''}</div>${deps().map(d=>row('🏦',d.name,'',`${money(d.got)} <span class="dim">›</span>`,'dep',d.id)).join('')||'<p class="dim s" style="margin:4px 0">Money you keep on a deposit. Put it in and take it out here.</p>'}${deps().length?`<div class="r dim s" style="margin-top:4px"><span>Cards, cash and deposits</span><span>${money(r2(own+inDeps()))}</span></div>`:''}<button class="link" data-a="newdep">+ New deposit</button></section>
   <section class="card"><div class="r"><h2>Savings</h2>${kept?`<b class="go">${money(kept)}</b>`:''}</div>${goals().map(g=>`<button data-a="goal" data-v="${esc(g.id)}" style="display:block;width:100%;text-align:left;padding:8px 0 2px"><span class="r"><span>${esc(g.name)}</span><span class="amt">${money(g.got)} <span class="dim">›</span></span></span>${bar(g.got/g.target*100)}<span class="dim s">${pace(g)}</span></button>`).join('')||'<p class="dim s" style="margin:4px 0">Put money aside for something, like a trip or a laptop.</p>'}<button class="link" data-a="newgoal">+ New goal</button></section>
   ${debt?`<button class="card" data-a="tab" data-v="debts"><span class="r"><span><span class="dim s">Debt left</span><br><b>${money(debt)}</b></span><span style="text-align:right;flex:none"><span class="dim s">Debt-free in</span><br><b>${end}</b></span></span></button>`:''}
   ${owed?`<button class="card" data-a="tab" data-v="debts"><span class="r"><span class="dim s">People owe you</span><b class="go">${money(owed)}</b></span></button>`:''}
@@ -381,7 +388,7 @@ report(){
 more(){
   const line=(t,v,a,x='')=>`<button class="row" data-a="${a}" data-v="${x}"><span class="t">${t}</span><span class="amt ${v[0]==='−'?'bad':'dim'}">${v}</span><span class="dim">›</span></button>`;
   return `<div class="head"><h1>More</h1></div>
-  <section class="card">${line('On the card',money(balance('card')),'num','card')}${line('Cash',money(balance('cash')),'num','cash')}</section>
+  <section class="card">${ways().map(([w,n])=>line(n,money(balance(w)),'num',w)).join('')}<button class="link" data-a="num" data-v="">+ Add a card</button></section>
   <section class="card">${line('Categories',String(cats().filter(c=>!c.hidden&&!SYS[c.id]).length),'open','catlist')}${line('One-time payments',String(plan().length),'open','paylist')}${line('Search and history',String(entries().length),'tab','history')}</section>
   <section class="card"><h2>Copy of your data</h2><p class="dim s" style="margin:4px 0 6px">Your data is only on this phone. Save a copy every week to Files or Telegram. On a new phone, open Qalta and restore it.</p><p class="s ${copied()?'dim':'bad'}">Last copy: ${copied()||'never'}</p><button class="sub" data-a="backup">Save a copy</button><button class="sub" data-a="restore">Restore from a copy</button></section>
   <section class="card"><button class="row bad" data-a="wipe"><span class="t">Start over<small>Clear all entries, debts and balances</small></span></button></section>`;
@@ -390,15 +397,15 @@ more(){
 /* ---------- screens on top ---------- */
 const F={
 entry(f){
-  const c=f.c&&catOf(f.c),lend=f.c==='lent'||f.c==='back'||f.c==='held',locked=!!(f.pay||f.ln||f.dp||(lend&&(f.id||f.c!=='lent'))),list=cats().filter(x=>x.side===f.t&&!SYS[x.id]&&(!x.hidden||x.id===f.c));
+  const c=f.c&&catOf(f.c),lend=f.c==='lent'||f.c==='back'||f.c==='held',locked=!!(f.pay||f.ln||f.dp||f.to||(lend&&(f.id||f.c!=='lent'))),list=cats().filter(x=>x.side===f.t&&!SYS[x.id]&&(!x.hidden||x.id===f.c));
   const note=`<input class="in" id="f-n" data-k="n" maxlength="80" placeholder="Comment, for example: ${f.c==='lent'?'until Friday':f.c==='back'?'half of it':f.t==='i'?'2 lessons':'2 Snickers'}" aria-label="Comment" value="${esc(f.n)}" autocomplete="off" style="margin:8px 0 10px">`;
-  return `<div class="body"><div class="r" style="margin-bottom:4px"><div style="flex:1">${locked?`<h2>${f.c==='lent'?'Money you lent':f.c==='back'?'Paid back to you':f.c==='held'?'A friend sent money':f.c==='depin'?'Put on a deposit':f.c==='depout'?'Took from a deposit':esc(c.name)}</h2>`:seg('t',[['e','Expense'],['i','Income'],['l','I lent']],lend?'l':f.t)}</div><button class="mv" data-a="back" aria-label="Close">✕</button></div>
+  return `<div class="body"><div class="r" style="margin-bottom:4px"><div style="flex:1">${locked?`<h2>${f.c==='lent'?'Money you lent':f.c==='back'?'Paid back to you':f.c==='held'?'A friend sent money':f.c==='depin'?'Put on a deposit':f.c==='depout'?'Took from a deposit':f.c==='move'?esc(`${wayName(f.w)} → ${wayName(f.to)}`):esc(c.name)}</h2>`:seg('t',[['e','Expense'],['i','Income'],['l','I lent']],lend?'l':f.t)}</div><button class="mv" data-a="back" aria-label="Close">✕</button></div>
   <div class="mid"><p class="big ${f.a.length>7?'long':''}" id="amount">${typed(f.a||'0')}${NB}₸</p><label class="pick"><span>${f.d&&f.d!==today()?esc(dayName(f.d)):'Today'}</span>&nbsp;▾<input type="date" id="f-d" data-k="d" data-re value="${f.d||today()}" min="2020-01-01" max="${today()}" aria-label="Date"></label><label class="pick" style="margin-left:22px"><span>${f.h||(f.d&&f.d!==today()?'Add time':'Now')}</span>&nbsp;▾<input type="time" id="f-h" data-k="h" data-rt value="${f.h||''}" aria-label="Time"></label></div>
   ${lend?`${f.c==='back'&&!f.id?`<p style="margin:4px 2px"><b>${esc(f.s)}</b> <span class="dim s">owes you ${money(personOf(f.s)?.owed||0)}</span></p>`:`${field('Who?','s',f.s,'maxlength="30" placeholder="Name"')}${f.id?'':`<div class="chips">${(f.c==='held'?[...(D.loans?.[f.fl]?mates(loanOf(f.fl)).map(p=>p.name):[]),...entries().filter(e=>e.fl).map(e=>e.s)].filter((x,i,a)=>a.findIndex(y=>same(x,y))===i).map(name=>({name})):people()).slice(0,8).map(p=>`<button data-a="who" data-v="${esc(p.name)}" aria-pressed="${p.name===f.s}">${esc(p.name)}</button>`).join('')}</div>`}`}`:''}
   ${locked||lend?'':c?`<div class="r"><b>${esc(c.icon)} ${esc(c.name)}</b><button class="link" data-a="unpick">Change</button></div>${note}<p class="dim s">${f.t==='i'?'From whom or for what?':'What exactly?'} You can skip this.</p><div class="chips">${subsOf(f.c,f.s).map(s=>`<button data-a="sub" data-v="${esc(s)}" aria-pressed="${s===f.s}">${esc(s)}</button>`).join('')}${f.ns?'':'<button class="new" data-a="newsub">+ New</button>'}</div>${f.ns?'<input class="in" id="f-ns" data-k="ns" maxlength="30" placeholder="For example, '+(f.t==='i'?'Parents':'Chocolate')+'" aria-label="What exactly" value="'+esc(f.ns===true?'':f.ns)+'" autocomplete="off">':''}`:`<div class="grid four"><button class="new" data-a="newcat" data-v="${f.t}"><span>+</span>New</button>${list.map(x=>`<button data-a="pick" data-v="${esc(x.id)}" aria-pressed="${x.id===f.c}"><span>${esc(x.icon)}</span>${esc(x.name).replace('Subscriptions','Subscrip&shy;tions')}</button>`).join('')}</div>`}
   ${f.ln&&((D.loans?.[f.ln]?.ppl||1)>1||f.f)?cash("Friends' part of it, ₸",'f',f.f):''}${c&&!locked&&!lend?'':note}
   ${f.id?`<button class="sub bad" data-a="del">Delete</button>`:''}</div>
-  <div class="foot">${f.w==='dep'?'':seg('w',[['card','Card'],['cash','Cash']],f.w)}<div class="keys">${['1','2','3','4','5','6','7','8','9','000','0','.','⌫'].map(k=>`<button data-a="key" data-v="${k}"${k==='⌫'?' aria-label="Delete digit"':k==='.'?' aria-label="Point"':''}>${k}</button>`).join('')}</div><button class="main" data-a="save">Save</button></div>`;
+  <div class="foot">${f.w==='dep'||f.to?'':seg('w',ways(),f.w)}<div class="keys">${['1','2','3','4','5','6','7','8','9','000','0','.','⌫'].map(k=>`<button data-a="key" data-v="${k}"${k==='⌫'?' aria-label="Delete digit"':k==='.'?' aria-label="Point"':''}>${k}</button>`).join('')}</div><button class="main" data-a="save">Save</button></div>`;
 },
 cat(f){
   const its=Object.entries(f.items).filter(([,i])=>i),e=f.ed;
@@ -415,7 +422,7 @@ pay(f){
   const p=f.p;
   return `<div class="body">${head(p.name,'Close')}<section class="card"><span class="${p.date<today()?'bad':'dim'} s">${p.any?whenIs(p):`${p.date<today()?'Was due':'Due'} ${short(p.date)}`}</span><p class="big ${money(p.amount).length>11?'long':''}">${money(p.amount)}</p>${p.got?`<p class="dim s">${money(p.got)} already paid</p>`:''}</section>
   <section class="card">${cash('Set aside for this, ₸','aside',f.aside)}<button class="sub" data-a="aside" style="margin:0">Save set aside</button><p class="dim s" style="margin-top:8px">This is not an expense until you mark it as paid.</p></section>
-  <section class="card"><h2>Paid it?</h2>${p.loan||p.item?`<div style="margin-top:10px">${cash(p.loan?'How much did you pay, ₸ (any amount)':'How much did you pay, ₸','amount',f.amount)}${p.loan&&(loanOf(p.loan)?.ppl||1)>1?`${cash("Friends' part of it, ₸",'part',f.part)}<p class="dim s" style="margin:-6px 0 6px">Only the rest counts as your spending. You hold ${money(potOf(p.loan).hold)} of their money.</p>`:''}</div>`:''}<label class="pick"><span>${f.d&&f.d!==today()?esc(dayName(f.d)):'Today'}</span>&nbsp;· change date<input type="date" id="f-d" data-k="d" data-re value="${f.d||today()}" min="2020-01-01" max="${today()}" aria-label="Date paid"></label><div style="background:var(--bg);border-radius:15px">${seg('w',[['card','Card'],['cash','Cash']],f.w)}</div></section>
+  <section class="card"><h2>Paid it?</h2>${p.loan||p.item?`<div style="margin-top:10px">${cash(p.loan?'How much did you pay, ₸ (any amount)':'How much did you pay, ₸','amount',f.amount)}${p.loan&&(loanOf(p.loan)?.ppl||1)>1?`${cash("Friends' part of it, ₸",'part',f.part)}<p class="dim s" style="margin:-6px 0 6px">Only the rest counts as your spending. You hold ${money(potOf(p.loan).hold)} of their money.</p>`:''}</div>`:''}<label class="pick"><span>${f.d&&f.d!==today()?esc(dayName(f.d)):'Today'}</span>&nbsp;· change date<input type="date" id="f-d" data-k="d" data-re value="${f.d||today()}" min="2020-01-01" max="${today()}" aria-label="Date paid"></label><div style="background:var(--bg);border-radius:15px">${seg('w',ways(),f.w)}</div></section>
   ${p.loan?'':p.item?`<button class="sub" data-a="editbill" data-v="${esc(p.item)}">Edit name, amount or day</button>`:`<button class="sub" data-a="editpay" data-v="${esc(p.key)}">Edit payment</button>`}</div><div class="foot"><button class="main" data-a="save">Mark as paid</button></div>`;
 },
 inside(f){
@@ -428,11 +435,11 @@ loan(f){
   const l=loanOf(f.id);if(!l)return `<div class="body">${head('Debt','Close')}<p class="empty">This debt was deleted.</p></div>`;
   const ps=entries().filter(e=>e.ln===l.id),txt=money(l.left),pot=potOf(l.id),need=r2((l.fbase||0)+(l.fr||0));
   return `<div class="body">${head(l.name,'Close')}<section class="card"><span class="dim s">${l.label} · left to pay</span><p class="big ${txt.length>11?'long':''}">${txt}</p><p class="dim s">${l.left?`${times(l.list.length)} left · last one ${l.any?monthName(l.last.date):short(l.last.date)}`:'Paid off'}</p>${bar(l.done/(l.orig||1)*100)}<div class="r dim s"><span>Paid ${money(l.done)}</span><span>Total ${money(l.orig)}</span></div></section>
-  ${l.left?`<section class="card"><h2>Pay any amount</h2><div style="margin-top:10px">${cash('Amount, ₸','a',f.a||'')}</div><div class="chips"><button style="background:var(--bg)" data-a="loanfill" data-v="next">${l.next.any?monthName(l.next.date).split(' ')[0]:short(l.next.date)}: ${money(l.next.amount)}</button>${l.list.length>1?`<button style="background:var(--bg)" data-a="loanfill" data-v="all">All: ${money(l.left)}</button>`:''}</div><div style="background:var(--bg);border-radius:15px;margin:8px 0">${seg('w',[['card','Card'],['cash','Cash']],f.w=f.w||wallet())}</div><button class="main" data-a="payany">Pay</button><button class="link" data-a="payother">Paid on another day?</button></section>`:''}
+  ${l.left?`<section class="card"><h2>Pay any amount</h2><div style="margin-top:10px">${cash('Amount, ₸','a',f.a||'')}</div><div class="chips"><button style="background:var(--bg)" data-a="loanfill" data-v="next">${l.next.any?monthName(l.next.date).split(' ')[0]:short(l.next.date)}: ${money(l.next.amount)}</button>${l.list.length>1?`<button style="background:var(--bg)" data-a="loanfill" data-v="all">All: ${money(l.left)}</button>`:''}</div><div style="background:var(--bg);border-radius:15px;margin:8px 0">${seg('w',ways(),f.w=f.w||wallet())}</div><button class="main" data-a="payany">Pay</button><button class="link" data-a="payother">Paid on another day?</button></section>`:''}
   ${l.ppl>1||pot.got?`<section class="card"><h2>Shared by ${l.ppl}</h2><div class="row"><span class="t">Your part left</span><b class="amt">${money(r2(l.left-l.theirs))}</b></div><div class="row"><span class="t">Friends' part left</span><span class="amt">${money(l.theirs)}</span></div>${mates(l).map(p=>`<button class="row" data-a="gotpart" data-v="${esc(l.id)}" data-k="${esc(p.name)}"><span class="ic">👤</span><span class="t">${esc(p.name)}<small>${p.left?p.week?`<span class="go">✓ This week ${money(p.week)}</span>`:'Nothing this week':'<span class="go">✓ Sent everything</span>'}</small></span><span style="text-align:right;flex:none"><span class="amt">${money(p.left)}</span><br><span class="dim s">left of ${money(r2(p.left+p.sent))}</span></span></button>`).join('')}<div class="row"><span class="t">Friends sent<small>${need>pot.got?`${money(r2(need-pot.got))} still to come`:'Everyone sent their part'}</small></span><span class="amt">${money(pot.got)}</span></div>${pot.owe?`<p class="s bad">You paid ${money(pot.owe)} for friends. They still owe it to you.</p>`:pot.hold?`<p class="s go">You hold ${money(pot.hold)} of friends' money for this debt.</p>`:''}
   ${pot.l.slice(0,f.got?999:3).map(e=>row('👥',e.s,esc([dayName(e.d),e.h,place(e)].filter(Boolean).join(' · ')),`<span class="go">+${money(e.a)}</span>`,'edit',e.id)).join('')}${pot.l.length>3&&!f.got?`<button class="link" data-a="allgot" style="display:block">Show all ${pot.l.length}</button>`:''}<div style="display:flex;flex-wrap:wrap;justify-content:space-between"><button class="link" data-a="gotpart" data-v="${esc(l.id)}">+ A friend sent money</button>${pot.hold&&l.theirs?`<button class="link" data-a="paytheirs" data-v="${esc(l.id)}">Pay their part</button>`:''}</div></section>`:''}
   ${l.left?`<section class="card"><h2>Coming up</h2>${l.list.slice(0,f.all?600:4).map(p=>`<div class="row"><span class="t ${p.date<today()?'bad':''}">${p.date<today()?'Was due ':''}${p.any?monthName(p.date):short(p.date)}${p.got?`<small>${money(p.got)} already paid</small>`:''}</span><span class="amt">${money(p.amount)}</span></div>`).join('')}${l.list.length>4&&!f.all?`<button class="link" data-a="loanall">Show all ${l.list.length}</button>`:''}</section>`:''}
-  ${ps.length?`<section class="card"><h2>Paid</h2>${ps.map(e=>row('✓',dayName(e.d),[e.h,e.f?`friends' part ${money(e.f)}`:'',place(e)].filter(Boolean).join(' · '),money(e.a),'edit',e.id)).join('')}</section>`:''}
+  ${ps.length?`<section class="card"><h2>Paid</h2>${ps.map(e=>row('✓',dayName(e.d),esc([e.h,e.f?`friends' part ${money(e.f)}`:'',place(e)].filter(Boolean).join(' · ')),money(e.a),'edit',e.id)).join('')}</section>`:''}
   <button class="sub" data-a="editloan" data-v="${esc(l.id)}">Edit or correct</button></div>`;
 },
 bill(f){
@@ -459,12 +466,12 @@ dep(f){
   const d=depOf(f.id);if(!d)return `<div class="body">${head('Deposit','Close')}<p class="empty">This deposit was deleted.</p></div>`;
   const txt=money(d.got);
   return `<div class="body">${head(d.name,'Close')}<section class="card"><span class="dim s">On the deposit</span><p class="big ${txt.length>11?'long':''} ${d.got<0?'bad':'go'}">${txt}</p></section>
-  <section class="card">${cash('Amount, ₸','a',f.a)}<div style="background:var(--bg);border-radius:15px;margin-bottom:8px">${seg('w',[['card','Card'],['cash','Cash']],f.w)}</div><div style="display:flex;gap:8px"><button class="sub" data-a="depmove" data-v="depout" style="margin:0">Take out</button><button class="main" data-a="depmove" data-v="depin" style="min-height:48px;font-size:16px">Put in</button></div><p class="dim s" style="margin-top:8px">On the card ${money(balance('card'))} · Cash ${money(balance('cash'))}. Qalta only keeps the record: move the real money in your bank app.</p></section>
+  <section class="card">${cash('Amount, ₸','a',f.a)}<div style="background:var(--bg);border-radius:15px;margin-bottom:8px">${seg('w',ways(),f.w)}</div><div style="display:flex;gap:8px"><button class="sub" data-a="depmove" data-v="depout" style="margin:0">Take out</button><button class="main" data-a="depmove" data-v="depin" style="min-height:48px;font-size:16px">Put in</button></div><p class="dim s" style="margin-top:8px">${where()}. Qalta only keeps the record: move the real money in your bank app.</p></section>
   ${d.l.length?`<section class="card"><h2>Every time</h2>${d.l.slice(0,f.all?9999:10).map(e=>row(e.c==='interest'?'📈':e.c==='depin'?'↘':'↗',e.c==='interest'?'Interest':e.c==='depin'?'Put in':'Took out',esc([dayName(e.d),e.h,e.n,e.w==='dep'?'':place(e)].filter(Boolean).join(' · ')),e.c==='depout'?money(-e.a):`<span class="go">+${money(e.a)}</span>`,'edit',e.id)).join('')}${d.l.length>10&&!f.all?`<button class="link" data-a="loanall">Show all ${d.l.length}</button>`:''}</section>`:''}
   <button class="sub" data-a="editdep" data-v="${esc(d.id)}">Edit or correct</button></div>`;
 },
 depedit(f){
-  return `<div class="body">${head(f.id?'Edit deposit':'New deposit')}${field('Name','name',f.name,'maxlength="40" placeholder="For example, Kaspi deposit"')}${cash(f.id?'How much is on it now, ₸':'How much, ₸','got',f.got)}${f.id?'':`<p class="dim" style="font-size:15px;margin-bottom:6px">Where is this money from?</p>${seg('from',[['card','Card'],['cash','Cash'],['had','Already there']],f.from)}<p class="note" style="margin-top:14px">${f.from==='had'?'It was on the deposit before. Card and cash do not change.':`It will be taken ${f.from==='cash'?'from your cash':'from your card'}: ${money(balance(f.from))} there now.`}</p>`}<button class="main" data-a="save">Save</button>${f.id?'<button class="sub bad" data-a="deldep">Delete deposit</button>':''}</div>`;
+  return `<div class="body">${head(f.id?'Edit deposit':'New deposit')}${field('Name','name',f.name,'maxlength="40" placeholder="For example, Kaspi deposit"')}${cash(f.id?'How much is on it now, ₸':'How much, ₸','got',f.got)}${f.id?'':`<p class="dim" style="font-size:15px;margin-bottom:6px">Where is this money from?</p>${seg('from',[...ways(),['had','Already there']],f.from)}<p class="note" style="margin-top:14px">${f.from==='had'?'It was on the deposit before. Your cards and cash do not change.':`It will be taken from ${f.from==='cash'?'your cash':esc(wayName(f.from))}: ${money(balance(f.from))} there now.`}</p>`}<button class="main" data-a="save">Save</button>${f.id?'<button class="sub bad" data-a="deldep">Delete deposit</button>':''}</div>`;
 },
 goaledit(f){
   return `<div class="body">${head(f.id?'Edit goal':'New goal')}${field('What for?','name',f.name,'maxlength="40" placeholder="For example, Laptop"')}${cash('How much do you need, ₸','target',f.target)}${field('By what date? (optional)','date',f.date,`type="date" min="${today()}"`)}<button class="main" data-a="save">Save</button>${f.id?'<button class="sub bad" data-a="delgoal">Delete goal</button>':''}</div>`;
@@ -487,8 +494,12 @@ payedit(f){
   ${f.id?'':field('How many monthly payments','times',f.times,'inputmode="numeric" maxlength="2"')}<button class="main" data-a="save">Save</button>${f.id?'<button class="sub bad" data-a="delpay">Delete payment</button>':''}</div>`;
 },
 num(f){
-  const T={card:['On the card','Type what the card shows now.'],cash:['Cash','Count what you have now.']}[f.k];
-  return `<div class="body">${head(T[0])}${cash(T[1],'v',f.v)}<button class="main" data-a="save">Save</button></div>`;
+  const own=f.kind&&!['card','halyk','cash'].includes(f.kind),used=own&&entries().some(e=>e.w===f.kind||e.to===f.kind);
+  return `<div class="body">${head(f.kind?wayName(f.kind):'New card')}${f.kind==='cash'?'':field('Name','name',f.name,'maxlength="16" placeholder="For example, Freedom"')}${cash(f.kind==='cash'?'Count what you have now, ₸':'How much is on it now, ₸','v',f.v)}<button class="main" data-a="save">Save</button>${own&&!used?'<button class="sub bad" data-a="delcard">Delete card</button>':own?'<p class="dim s" style="margin-top:12px">This card has entries, so it cannot be deleted.</p>':''}</div>`;
+},
+move(f){
+  const auto=[f.w,f.to].every(w=>w==='card'||w==='halyk')&&f.w!==f.to?200:0;if(f.fee===undefined||f.fee===f.auto)f.fee=auto;f.auto=auto; // Kaspi and Halyk take 200 ₸ for a transfer
+  return `<div class="body">${head('Move between cards')}<section class="card"><p class="dim s" style="margin-bottom:6px">From</p><div style="background:var(--bg);border-radius:15px">${seg('w',ways(),f.w)}</div><p class="dim s" style="margin:6px 0 14px">${money(balance(f.w))} ${esc(inWay(f.w))} now</p><p class="dim s" style="margin-bottom:6px">To</p><div style="background:var(--bg);border-radius:15px;margin-bottom:14px">${seg('to',ways(),f.to)}</div>${cash('How much arrives, ₸','a',f.a)}${cash('Bank fee on top, ₸','fee',f.fee||'')}<label class="pick"><span>${f.d&&f.d!==today()?esc(dayName(f.d)):'Today'}</span>&nbsp;· change date<input type="date" id="f-d" data-k="d" data-re value="${f.d||today()}" min="2020-01-01" max="${today()}" aria-label="Date moved"></label><p class="dim s">Only the fee counts as spending. Qalta only keeps the record: move the real money in your bank app.</p></section></div><div class="foot"><button class="main" data-a="save">Save</button></div>`;
 },
 monthly(f){
   const c=catOf(f.c),now=today().slice(0,7),paid=paidBy(),done=Object.entries(c.items).filter(([id,i])=>i&&paid[`${id}-${now}`]),l=occurrences(c).sort((a,b)=>a.date<b.date?-1:1);
@@ -509,7 +520,7 @@ restore(f){
   return `<div class="body">${head('Restore this copy?')}<section class="card"><p><b>${esc(f.name)}</b></p><p class="dim">${f.count} ${f.count===1?'entry':'entries'}${f.at?`, saved ${esc(short(f.at))}`:''}</p></section><p class="note">Everything in the app now will be replaced with this copy.</p><p class="dim s" id="prog"></p></div><div class="foot"><button class="main" data-a="save">Replace and restore</button></div>`;
 },
 setup(f){
-  return `<div class="body"><h1 style="margin:18px 0 8px">Set up your money</h1><p class="dim" style="margin-bottom:20px">How much money do you have right now? You can leave these empty and fix them later in More.</p>${inSafari()?'<section class="card"><p><b>First add Qalta to your Home Screen</b></p><p class="dim s">Tap Share, then Add to Home Screen. Open it from the new icon and start there. What you type here in Safari will not appear in the app.</p></section>':''}${cash('On the card now, ₸','card',f.card)}${cash('Cash now, ₸','cash',f.cash)}<button class="main" data-a="save">Start</button><button class="link" data-a="restore" style="display:block;margin:10px auto 0">Restore from a copy</button></div>`;
+  return `<div class="body"><h1 style="margin:18px 0 8px">Set up your money</h1><p class="dim" style="margin-bottom:20px">How much money do you have right now? You can leave these empty and fix them later in More.</p>${inSafari()?'<section class="card"><p><b>First add Qalta to your Home Screen</b></p><p class="dim s">Tap Share, then Add to Home Screen. Open it from the new icon and start there. What you type here in Safari will not appear in the app.</p></section>':''}${ways().map(([w,n])=>cash(n+' now, ₸',w,f[w]??'')).join('')}<button class="main" data-a="save">Start</button><button class="link" data-a="restore" style="display:block;margin:10px auto 0">Restore from a copy</button></div>`;
 }};
 
 const calc=f=>{
@@ -531,7 +542,7 @@ function draw(keepScroll=true){
 // New data never redraws a form that is being filled in.
 const refresh=()=>{const t=top();if(!t||['catlist','paylist','monthly','inside','person','settled','friends'].includes(t.k)||((t.k==='goal'||t.k==='dep'||t.k==='loan')&&document.activeElement?.id!=='f-a')){if(!t&&tab==='history'&&document.activeElement?.id==='f-q')$('#hist').innerHTML=histList();else draw()}};
 const push=f=>{stack.push(f);toastEl.className='up';if(!toastF)toastEl.hidden=true;draw(false)},pop=()=>{stack.pop();draw(false)},close=()=>{stack=[];draw(false)};
-const wallet=()=>keep.get('money-wallet')==='cash'?'cash':'card';
+const wallet=()=>{const w=keep.get('money-wallet');return ways().some(x=>x[0]===w)?w:'card'};
 const setAny=(f,v)=>{if(f.any===v)return;f.any=v;f.date=v==='1'?monthEnd((/^\d{4}-\d\d/.test(f.date)?f.date:today()).slice(0,7)):f.id&&f.was.any==='0'?f.was.date:''};
 const formCat=c=>({k:'cat',id:c.id,name:c.name,icon:c.icon,side:c.side,type:c.type,hidden:c.hidden,items:structuredClone(c.items),ed:null});
 
@@ -555,9 +566,9 @@ editdep(v){const d=depOf(v);push({k:'depedit',id:v,name:d.name,got:Math.max(0,d.
 deldep(){const f=top(),d=D.deps[f.id];close();save('app/deps',{list:{[f.id]:null}},'Deleted. Card and cash did not change',()=>save('app/deps',{list:{[f.id]:{...d}}},'Restored'))},
 depmove(c){
   const f=top(),d=depOf(f.id),a=+f.a,has=balance(f.w);if(!a)return toast('Type the amount');
-  if(c==='depin'&&a>has)return toast(`Only ${money(has)} ${f.w==='cash'?'in cash':'on the card'}`,null,4000);
+  if(c==='depin'&&a>has)return toast(`Only ${money(has)} ${inWay(f.w)}`,null,4000);
   if(c==='depout'&&a>d.got)return toast(`Only ${money(d.got)} is on this deposit`,null,4000);
-  const id=today().slice(0,7)+'_'+rid();f.a='';if(c!=='interest')keep.set('money-wallet',f.w);draw();
+  const id=today().slice(0,7)+'_'+rid();f.a='';if(c==='depin')keep.set('money-wallet',f.w);draw();
   saveEntry(id,{t:c==='depin'?'e':'i',a,d:today(),h:stamp().h,c,w:c==='interest'?'dep':f.w,n:'',ts:Date.now(),dp:d.id},()=>`Saved · ${money(depOf(d.id)?.got||0)} on ${d.name}`,()=>saveEntry(id,null,'Undone'));
 },
 goal(v){push({k:'goal',id:v,a:''})},
@@ -592,16 +603,20 @@ payany(){
   saveEntry(id,{t:'e',a,d:today(),h:stamp().h,c:'payments',w:f.w,n:l.name,ts:Date.now(),ln:l.id},()=>{const n=loanOf(l.id);return n?.left?`Paid ${money(a)} · ${money(n.left)} left`:'Paid off'},()=>saveEntry(id,null,'Not paid'));
 },
 add(){push({k:'entry',t:'e',a:'',d:null,c:null,s:'',w:wallet(),n:''})},
-edit(v){const e=entries().find(x=>x.id===v);if(e)push({k:'entry',id:v,t:e.t,a:String(e.a),d:e.d,h:e.h,c:e.c,s:e.s||'',w:e.w,n:e.n||'',pay:e.pay,ln:e.ln,fl:e.fl,dp:e.dp,f:e.f??'',orig:e})},
+edit(v){const e=entries().find(x=>x.id===v);if(e)push({k:'entry',id:v,t:e.t,a:String(e.a),d:e.d,h:e.h,c:e.c,s:e.s||'',w:e.w,n:e.n||'',pay:e.pay,ln:e.ln,fl:e.fl,dp:e.dp,to:e.to,f:e.f??'',orig:e})},
 back(){pop()},
 more(){shown+=60;draw()},
 month(v){month=addMonth(month||today().slice(0,7),+v);draw(false)},
 allpays(){allPays=true;draw()},
 open(v){push({k:v})},
-num(v){if(!isLive())return toast('Wait for the connection first');push({k:'num',kind:v,v:Math.max(0,balance(v))})},
-seg(v,k){const f=top();if(k==='any'){setAny(f,v);return draw()}if(k==='t'&&v==='l'){Object.assign(f,{t:'e',c:'lent',s:'',ns:false});return draw()}if(f[k]===v&&!(k==='t'&&f.c==='lent'))return;f[k]=v;if(k==='t')Object.assign(f,{c:null,s:'',ns:false});draw()},
+num(v){if(!isLive())return toast('Wait for the connection first');const b=v?Math.max(0,balance(v)):'';push({k:'num',kind:v,v:b,was:b,name:v?wayName(v):''})},
+delcard(){const f=top(),name=wayName(f.kind),open=D.settings?.open?.[f.kind]||0;pop();save('app/settings',{cards:{[f.kind]:null},open:{[f.kind]:null}},'Deleted',()=>save('app/settings',{cards:{[f.kind]:name},open:{[f.kind]:open}},'Restored'))},
+transfer(){const h=balance('halyk')>0;push({k:'move',w:h?'halyk':'card',to:h?'card':'halyk',a:'',d:null})},
+seg(v,k){const f=top();if(k==='w')f.wt=1;if(k==='t'&&!f.id&&!f.wt)f.w=wallet();if(k==='any'){setAny(f,v);return draw()}if(k==='t'&&v==='l'){Object.assign(f,{t:'e',c:'lent',s:'',ns:false});return draw()}if(f[k]===v&&!(k==='t'&&f.c==='lent'))return;f[k]=v;if(k==='t')Object.assign(f,{c:null,s:'',ns:false});draw()},
 key(v){const f=top();f.a=v==='⌫'?f.a.slice(0,-1):amt(f.a+v);const el=$('#amount');el.textContent=typed(f.a||'0')+NB+'₸';el.classList.toggle('long',f.a.length>7)},
-pick(v){const c=catOf(v),f=top();if(c.type==='monthly'&&f.orig?.c!==v)return push({k:'monthly',c:v});f.c=v;f.s='';f.ns=false;draw(false)},
+pick(v){const c=catOf(v),f=top();if(c.type==='monthly'&&f.orig?.c!==v)return push({k:'monthly',c:v});f.c=v;f.s='';f.ns=false;
+  if(!f.id&&!f.wt&&f.t==='i')f.w=entries().find(e=>e.c===v&&e.w!=='dep')?.w||(v==='scholarship'?'halyk':wallet()); // income goes where this kind came last time
+  draw(false)},
 newcat(v){push({k:'cat',name:'',icon:'⭐',side:v,type:'regular',hidden:false,items:{},ed:null})},
 editcat(v){push(formCat(catOf(v)))},
 icon(v){top().icon=v;draw()},
@@ -617,7 +632,9 @@ aside(){const f=top(),v=+f.aside||0;pop();save('app/settings',{aside:{[f.p.key]:
 newpay(){push({k:'payedit',name:'',amount:'',date:today(),times:'1'})},
 editpay(v){const p=plan().find(x=>x.key===v);push({k:'payedit',id:v,name:p.name,amount:p.amount,date:p.date})},
 delpay(){const f=top(),p=D.payments[f.id];close();save('app/payments',{list:{[f.id]:null}},'Deleted',()=>save('app/payments',{list:{[f.id]:{...p}}},'Restored'))},
-del(){const f=top();pop();removeEntry(f.orig)},
+del(){const f=top(),fee=f.to&&entries().find(e=>e.id===f.id+'-fee');pop();
+  if(!fee)return removeEntry(f.orig);
+  const back=({id,...e})=>e;saveEntry(fee.id,null,'Deleted');saveEntry(f.id,null,'Deleted with its fee',()=>{saveEntry(fee.id,back(fee),'Restored');saveEntry(f.id,back(f.orig),'Restored')})},
 restore(){$('#file').value='';$('#file').click()},
 async backup(){
   if(!isLive())return toast('Wait for the connection first');
@@ -638,10 +655,10 @@ function takeItem(f){
 const S={
 depedit(f){
   const name=f.name.trim(),got=+f.got||0,old=f.id&&depOf(f.id);if(!name)return toast('Add a name');
-  const move=!f.id&&f.from!=='had'&&got;if(move&&got>balance(f.from))return toast(`Only ${money(balance(f.from))} ${f.from==='cash'?'in cash':'on the card'}`,null,4000);
+  const move=!f.id&&f.from!=='had'&&got;if(move&&got>balance(f.from))return toast(`Only ${money(balance(f.from))} ${inWay(f.from)}`,null,4000);
   const id=f.id||'d'+rid(),d={name,open:move?0:r2(old?(old.open||0)+(got===Math.max(0,old.got)?0:got-old.got):got),ts:old?.ts||Date.now()};
   D.deps={...D.deps,[id]:d};stack.pop();if(!f.id)stack.push({k:'dep',id,a:'',w:wallet()});draw(false);save('app/deps',{list:{[id]:d}},'Saved');
-  if(move)saveEntry(today().slice(0,7)+'_'+rid(),{t:'e',a:got,d:today(),h:stamp().h,c:'depin',w:f.from,n:'',ts:Date.now(),dp:id},()=>`Saved · ${money(balance(f.from))} left ${f.from==='cash'?'in cash':'on the card'}`);
+  if(move)saveEntry(today().slice(0,7)+'_'+rid(),{t:'e',a:got,d:today(),h:stamp().h,c:'depin',w:f.from,n:'',ts:Date.now(),dp:id},()=>`Saved · ${money(balance(f.from))} left ${inWay(f.from)}`);
 },
 goaledit(f){
   const name=f.name.trim(),target=+f.target,old=f.id&&D.goals[f.id];if(!name)return toast('Write what it is for');if(!target)return toast('Type how much you need');if(f.date&&!/^\d{4}-\d\d-\d\d$/.test(f.date))return toast('Check the date');
@@ -667,10 +684,10 @@ entry(f){
     if(f.c==='back'&&+f.a>max)return toast(`${f.s} owes you only ${money(max)}`,null,4000);
   }
   const typed=typeof f.ns==='string'?f.ns.trim():'',s=typed?subsOf(f.c).find(x=>x.toLowerCase()===typed.toLowerCase())||typed:f.s;
-  const id=f.id||`${today().slice(0,7)}_${rid()}`,e={...(s||f.orig?.s?{s:s||''}:{}),t:f.t,a:+f.a,d:f.d||today(),h:hourFor(f.d,f.h),c:f.c,w:f.w,n:f.n.trim(),ts:f.orig?.ts||Date.now(),...(f.pay?{pay:f.pay}:{}),...(f.ln?{ln:f.ln}:{}),...(f.fl?{fl:f.fl}:{}),...(f.dp?{dp:f.dp}:{}),...(+f.f||f.orig?.f?{f:+f.f||0}:{})};
-  if(!f.id)keep.set('money-wallet',f.w);
+  const id=f.id||`${today().slice(0,7)}_${rid()}`,e={...(s||f.orig?.s?{s:s||''}:{}),t:f.t,a:+f.a,d:f.d||today(),h:hourFor(f.d,f.h),c:f.c,w:f.w,n:f.n.trim(),ts:f.orig?.ts||Date.now(),...(f.pay?{pay:f.pay}:{}),...(f.ln?{ln:f.ln}:{}),...(f.fl?{fl:f.fl}:{}),...(f.dp?{dp:f.dp}:{}),...(f.to?{to:f.to}:{}),...(+f.f||f.orig?.f?{f:+f.f||0}:{})};
+  if(!f.id&&f.t==='e')keep.set('money-wallet',f.w);
   f.id||lend||pot?pop():close();
-  saveEntry(id,e,()=>{if(f.dp)return`Saved · ${money(depOf(f.dp)?.got||0)} on ${depName(f)}`;if(pot)return`Saved · you keep ${money(held())} for friends`;if(!lend&&mine()>=0&&free()<0)return`Saved · you used ${money(-free())} of your savings`;if(!lend)return mine()<0&&held()?`Saved · you used ${money(Math.min(held(),-mine()))} of friends' money`:`Saved · you have ${money(free())}`;const o=Math.max(0,personOf(f.s)?.owed||0);return o?`Saved · ${f.s} owes you ${money(o)}`:`Saved · ${f.s} paid everything back`});
+  saveEntry(id,e,()=>{if(f.to)return'Saved';if(f.dp)return`Saved · ${money(depOf(f.dp)?.got||0)} on ${depName(f)}`;if(pot)return`Saved · you keep ${money(held())} for friends`;if(!lend&&mine()>=0&&free()<0)return`Saved · you used ${money(-free())} of your savings`;if(!lend)return mine()<0&&held()?`Saved · you used ${money(Math.min(held(),-mine()))} of friends' money`:`Saved · you have ${money(free())}`;const o=Math.max(0,personOf(f.s)?.owed||0);return o?`Saved · ${f.s} owes you ${money(o)}`:`Saved · ${f.s} paid everything back`});
 },
 cat(f){
   if(f.ed&&(f.ed.name||f.ed.amount||f.ed.day)&&!takeItem(f))return;
@@ -716,11 +733,19 @@ payedit(f){
   stack.pop();if(top()?.k==='pay')stack.pop();draw(false);save('app/payments',{list},'Saved');
 },
 num(f){
-  const v=+f.v||0;if(!isLive())return toast('Wait for the connection first');
-  pop();save('app/settings',{open:{[f.kind]:r2(v-moved(f.kind))}},'Saved');
+  const v=+f.v||0,id=f.kind||'c'+rid(),name=(f.name||'').trim();if(!isLive())return toast('Wait for the connection first');
+  if(id!=='cash'){if(!name)return toast('Add a name');if([{name:'Cash'},...cards()].some(c=>c.id!==id&&c.name.toLowerCase()===name.toLowerCase()))return toast('You already have this name')}
+  pop();save('app/settings',{...(id==='cash'?{}:{cards:{[id]:name}}),...(f.kind&&v===+f.was?{}:{open:{[id]:r2(v-moved(id))}})},'Saved');
+},
+move(f){
+  const a=+f.a,fee=+f.fee||0,has=balance(f.w);if(f.w===f.to)return toast('Pick two different places');if(!a)return toast('Type the amount');if(f.d&&(f.d>today()||f.d<'2020'))return toast('Check the date');
+  if(r2(a+fee)>has)return toast(`Only ${money(has)} ${inWay(f.w)}${fee&&a<=has?', not enough for the fee':''}`,null,4000);
+  const id=`${today().slice(0,7)}_${rid()}`,at={d:f.d||today(),h:hourFor(f.d),w:f.w,ts:Date.now()};pop();
+  if(fee)saveEntry(id+'-fee',{...at,t:'e',a:fee,c:'fees',n:`${wayName(f.w)} → ${wayName(f.to)}`},'Saved');
+  saveEntry(id,{...at,t:'e',a,c:'move',to:f.to,n:'',ts:at.ts+1},()=>`Saved · ${money(balance(f.to))} ${inWay(f.to)}`,()=>{if(fee)saveEntry(id+'-fee',null,'Undone');saveEntry(id,null,'Undone')});
 },
 setup(f){
-  save('app/settings',{on:true,open:{card:+f.card||0,cash:+f.cash||0},aside:{},order:[]}).then(()=>{if(failed.length)draw()});
+  save('app/settings',{on:true,open:Object.fromEntries(ways().map(([w])=>[w,+f[w]||0])),aside:{},order:[]}).then(()=>{if(failed.length)draw()});
   app.querySelector('.main').disabled=true;
 },
 async wipe(){
@@ -731,7 +756,7 @@ async wipe(){
     if(Object.keys(D.loans).length)await put('app/loans',{list:{}},true);
     if(Object.keys(D.goals).length)await put('app/goals',{list:{}},true);
     if(Object.keys(D.deps).length)await put('app/deps',{list:{}},true);
-    await put('app/settings',{on:false,open:{card:0,cash:0},aside:{},order:D.settings.order||[]},true);
+    await put('app/settings',{on:false,open:{card:0,cash:0},cards:D.settings.cards||{},aside:{},order:D.settings.order||[]},true);
     failed=[];tab='home';stack=[];ready();toast('Everything is cleared');
   }catch(e){btn.disabled=false;toast('Not finished. Check the internet and tap again',null,6000)}
 },
@@ -751,8 +776,9 @@ function readCopy(raw){
   const idOk=k=>/^[\w-]{1,80}$/.test(k)&&k!=='__proto__',n=v=>{if(!Number.isFinite(v)||Math.abs(v)>1e14)throw 0;return r2(v)},s=(v,l)=>String(v??'').slice(0,l);
   const date=d=>{if(!/^\d{4}-\d\d-\d\d$/.test(d)||iso(utc(d))!==d)throw 0;return d},mon=m=>{if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m))throw 0;return m};
   const map=(x,f)=>{const r={};for(const[k,v]of Object.entries(x||{})){if(!idOk(k))throw 0;if(v)r[k]=f(v)}return r};
+  const way=w=>['card','halyk','cash'].includes(w)||(idOk(String(w))&&o.settings.cards?.[w])?w:'card';
   const months={};let count=0;
-  for(const[m,es]of Object.entries(o.months))months[mon(m)]=map(es,e=>{count++;return{t:e.t==='i'?'i':'e',a:n(e.a),d:date(e.d),c:s(e.c,80),...(/^([01]\d|2[0-3]):[0-5]\d$/.test(e.h)||e.h===''?{h:e.h}:{}),w:e.w==='cash'?'cash':e.w==='dep'?'dep':'card',n:s(e.n,80),ts:n(e.ts||0),...(e.pay?{pay:s(e.pay,80)}:{}),...(e.ln?{ln:s(e.ln,80)}:{}),...(e.fl?{fl:s(e.fl,80)}:{}),...(e.f?{f:n(e.f)}:{}),...(e.dp?{dp:s(e.dp,80)}:{}),...(e.s?{s:s(e.s,30)}:{})}});
+  for(const[m,es]of Object.entries(o.months))months[mon(m)]=map(es,e=>{count++;return{t:e.t==='i'?'i':'e',a:n(e.a),d:date(e.d),c:s(e.c,80),...(/^([01]\d|2[0-3]):[0-5]\d$/.test(e.h)||e.h===''?{h:e.h}:{}),w:e.w==='dep'?'dep':way(e.w),...(e.to?{to:way(e.to)}:{}),n:s(e.n,80),ts:n(e.ts||0),...(e.pay?{pay:s(e.pay,80)}:{}),...(e.ln?{ln:s(e.ln,80)}:{}),...(e.fl?{fl:s(e.fl,80)}:{}),...(e.f?{f:n(e.f)}:{}),...(e.dp?{dp:s(e.dp,80)}:{}),...(e.s?{s:s(e.s,30)}:{})}});
   for(const m in months)for(const id in months[m])if(id.slice(0,7)!==m)throw 0;
   const st=o.settings,aside={};for(const[k,v]of Object.entries(st.aside||{})){if(!idOk(k))throw 0;aside[k]=n(v||0)}
   return{count,at:/^\d{4}-\d\d-\d\d$/.test(o.at)?o.at:'',data:{months,
@@ -761,7 +787,7 @@ function readCopy(raw){
     loans:map(o.loans,l=>({name:s(l.name,40),kind:KIND[l.kind]?l.kind:'inst',total:n(l.total),monthly:Math.max(1,n(l.monthly)),first:date(l.first),day:Math.min(31,Math.max(1,n(l.day))),base:n(l.base||0),orig:n(l.orig||0),ppl:Math.min(5,Math.max(1,Math.round(n(l.ppl||1)))),fr:n(l.fr||0),fbase:n(l.fbase||0),who:s(l.who,120),...(typeof l.any==='boolean'?{any:l.any}:{})})),
     deps:map(o.deps,d=>({name:s(d.name,40),open:n(d.open||0),ts:n(d.ts||0)})),
     goals:map(o.goals,g=>({name:s(g.name,40),target:Math.max(1,n(g.target)),date:g.date?date(g.date):'',ts:n(g.ts||0),m:map(g.m,x=>({a:n(x.a),d:date(x.d),h:/^\d\d:\d\d$/.test(x.h)?x.h:'',ts:n(x.ts||0)}))})),
-    settings:{on:true,open:{card:n(st.open?.card||0),cash:n(st.open?.cash||0)},aside,order:(Array.isArray(st.order)?st.order:[]).filter(idOk)}}};
+    settings:{on:true,open:{card:0,cash:0,...map(st.open,n)},cards:map(st.cards,v=>s(v,16)),aside,order:(Array.isArray(st.order)?st.order:[]).filter(idOk)}}};
 }
 $('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
   try{const c=readCopy(await f.text());push({k:'restore',name:f.name,...c})}catch{toast('This file is not a copy from this app',null,4000)}};
